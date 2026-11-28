@@ -3,28 +3,36 @@
 #
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Edit the channel memories of the Retevis C62 on the PC.
+Edit the channel memories and the settings of the Retevis C62 on the PC.
 
-The memories are a 16 kB table in the internal flash, at 0x2b4000: 128
-slots of 128 bytes, M001 to M128, each with a magic, a CRC-CCITT and the
-packed channel_t (see platform/drivers/NVM/cps_io_C62.c). This tool reads
-that table from the radio with cskburn, shows it by pages of 6 memories as
-the radio does, lets you edit, move and delete memories, and writes the
-table back. It never writes anywhere else: the factory calibration
-(0x3b0000) is never touched.
+Both live at the start of the OpenRTX storage partition of the internal
+flash, 0x2b0000, 32 kB in all:
+
+  0x2b0000  16 kB  the settings, an emulated EEPROM (eeep): settings_t,
+                   the DMR settings, the TETRA frequency correction, the
+                   power-on code and the VFO, each a record of its own
+                   (see platform/drivers/NVM/nvmem_C62.c)
+  0x2b4000  16 kB  the memories: 128 slots of 128 bytes, M001 to M128,
+                   each with a magic, a CRC-CCITT and the packed channel_t
+                   (see platform/drivers/NVM/cps_io_C62.c)
+
+This tool reads both from the radio with cskburn, shows the memories by
+pages of 6 as the radio does, lets you edit, move and delete memories and
+change the settings, and writes both back. It never writes anywhere else:
+the factory calibration (0x3b0000) is never touched.
 
 The radio must be in burn mode for each read or write: radio off, hold the
 lower side key, power on, release the key. The screen stays dark.
 
-Every table read from the radio is also kept in the backup folder, by date,
-to go back to it.
+Every read from the radio is also kept in the backup folder, by date, to go
+back to it.
 
 Examples:
   # The editor window (needs Tk: sudo apt install python3-tk)
   c62_memories.py
-  c62_memories.py memories.bin
-  # List a table without a window
-  c62_memories.py --list memories.bin
+  c62_memories.py storage.bin
+  # List the settings and memories of a file without a window
+  c62_memories.py --list storage.bin
 """
 
 import argparse
@@ -40,11 +48,14 @@ import sys
 import tempfile
 import threading
 
-# The table in flash: the storage partition (0x2b0000) after the settings
-TABLE_ADDR = 0x2B4000
+# The storage partition: the settings (eeep), then the memory table
+STORAGE_ADDR = 0x2B0000
+EEEP_SIZE = 0x4000
+TABLE_ADDR = STORAGE_ADDR + EEEP_SIZE
 SLOTS = 128
 SLOT_SIZE = 128
 TABLE_SIZE = SLOTS * SLOT_SIZE
+STORAGE_SIZE = EEEP_SIZE + TABLE_SIZE
 SLOT_MAGIC = 0xC62C4A11
 SLOT_HEADER = struct.Struct("<IHH")  # magic, CRC of the channel, its size
 
@@ -345,6 +356,363 @@ def build_table(memories):
     return bytes(out)
 
 
+# The settings: an emulated EEPROM (platform/drivers/NVM/eeep.c) ---------
+#
+# 4 pages of 4 kB, one of them active (a 0x000000ff header). Records follow
+# the header: a status (0x05 valid), the size, the virtual address (16 bits)
+# and the data, padded to the flash's 4-byte write blocks. A record is
+# written again at the end on each change: the last valid one counts.
+EEEP_PAGE = 0x1000
+EEEP_ACTIVE = 0x000000FF
+EEEP_VALID = 0x05
+EEEP_INVALID = 0x55
+EEEP_EMPTY = 0xFF
+EEEP_RECORD = struct.Struct("<BBH")  # status, size, virtual address
+WRITE_BLOCK = 4
+
+# The record addresses carry the size of the structure (nvmem_C62.c)
+SETTINGS_SIZE = 84  # settings_t, core/settings.h
+DMR_SIZE = 20       # dmrSettings_t
+REC_VFO = 0x1000 + CHANNEL_SIZE
+REC_SETTINGS = 0x2000 + SETTINGS_SIZE
+REC_DMR = 0x3000 + DMR_SIZE
+REC_AFC = 0x4000 + 2
+REC_PIN = 0x5000 + 4
+RECORD_NAMES = {
+    REC_VFO: "VFO",
+    REC_SETTINGS: "Settings",
+    REC_DMR: "DMR settings",
+    REC_AFC: "TETRA frequency correction",
+    REC_PIN: "Power-on code",
+}
+PIN_OFF = 0xFFFF
+DMR_ID_MAX = 16777215
+
+
+def padded(n):
+    return (n + WRITE_BLOCK - 1) // WRITE_BLOCK * WRITE_BLOCK
+
+
+def default_record(addr):
+    """The record the firmware starts from when it has none stored."""
+    if addr == REC_SETTINGS:
+        raw = bytearray(padded(SETTINGS_SIZE))
+        raw[0] = 100    # Brightness
+        raw[1] = 255    # Contrast
+        raw[2] = 4      # Squelch, S3
+        raw[6:16] = b"N0CALL".ljust(10, b"\0")
+        raw[16] = 6     # Timer 30 s, M17 CAN 0
+        raw[17] = 0x10  # Macro latch
+        raw[31:84] = b"OpenRTX".ljust(53, b"\0")
+        return raw
+    if addr == REC_DMR:
+        raw = bytearray(padded(DMR_SIZE))
+        struct.pack_into("<IIBB", raw, 0, 0, 9, 1, 1)
+        return raw
+    if addr == REC_AFC:
+        return bytearray(padded(2))
+    if addr == REC_PIN:
+        raw = bytearray(padded(4))
+        struct.pack_into("<HH", raw, 0, PIN_OFF, (~PIN_OFF) & 0xFFFF)
+        return raw
+    return None
+
+
+def parse_eeep(data):
+    """
+    The records of the settings area, {virtual address: data}: the last
+    valid one of each. Empty when no page is active (a radio that never
+    saved its settings).
+    """
+    if len(data) != EEEP_SIZE:
+        raise TableError("%u bytes, the settings area has %u"
+                         % (len(data), EEEP_SIZE))
+    records = {}
+    for page in range(0, EEEP_SIZE, EEEP_PAGE):
+        if struct.unpack_from("<I", data, page)[0] != EEEP_ACTIVE:
+            continue
+        addr = page + 4
+        end = page + EEEP_PAGE
+        while addr + EEEP_RECORD.size <= end:
+            status, size, virt = EEEP_RECORD.unpack_from(data, addr)
+            if (status, size, virt) == (EEEP_EMPTY, 0xFF, 0xFFFF):
+                break
+            start = addr + EEEP_RECORD.size
+            if status == EEEP_VALID and start + size <= end:
+                records[virt] = bytearray(data[start:start + size])
+            # As nextRecordAddress() in eeep.c
+            if status != EEEP_EMPTY and not (status == EEEP_INVALID
+                                             and size == 0xFF):
+                addr += size
+            addr += EEEP_RECORD.size
+        break
+    return records
+
+
+def build_eeep(records):
+    """
+    A settings area with one active page holding each record once, as the
+    firmware leaves it after it moves to a new page.
+    """
+    out = bytearray(b"\xff" * EEEP_SIZE)
+    struct.pack_into("<I", out, 0, EEEP_ACTIVE)
+    addr = 4
+    for virt in sorted(records):
+        data = bytes(records[virt])
+        data += bytes(padded(len(data)) - len(data))
+        if addr + EEEP_RECORD.size + len(data) > EEEP_PAGE:
+            raise TableError("the settings do not fit in a page")
+        EEEP_RECORD.pack_into(out, addr, EEEP_VALID, len(data), virt)
+        addr += EEEP_RECORD.size
+        out[addr:addr + len(data)] = data
+        addr += len(data)
+    return bytes(out)
+
+
+class Field:
+    """
+    A setting the editor shows: its group, label, record, and how it is
+    read from and written to that record's bytes. A field with choices
+    reads and writes the index of its label; any other parses its text.
+    """
+
+    def __init__(self, group, label, rec, get, put, choices=None,
+                 fmt=str, parse=None, hint=""):
+        self.group = group
+        self.label = label
+        self.rec = rec
+        self.get = get
+        self.put = put
+        self.choices = choices
+        self.fmt = fmt
+        self.parse = parse
+        self.hint = hint
+
+    def text(self, raw):
+        value = self.get(raw)
+        if self.choices is not None:
+            return (self.choices[value] if value < len(self.choices)
+                    else "? (%u)" % value)
+        return self.fmt(value)
+
+    def value(self, text):
+        """The value of a text, or ValueError with why not."""
+        if self.choices is not None:
+            return self.choices.index(text)
+        return self.parse(text.strip())
+
+
+def _bits(rec, off, shift=0, width=8):
+    mask = (1 << width) - 1
+
+    def get(raw):
+        return (raw[off] >> shift) & mask
+
+    def put(raw, v):
+        raw[off] = (raw[off] & ~(mask << shift) & 0xFF) | ((v & mask) << shift)
+
+    return get, put
+
+
+def _number(fmt, off, lo, hi, what):
+    def get(raw):
+        return struct.unpack_from(fmt, raw, off)[0]
+
+    def put(raw, v):
+        struct.pack_into(fmt, raw, off, v)
+
+    def parse(text):
+        try:
+            v = int(text)
+        except ValueError:
+            raise ValueError("%s: a whole number" % what)
+        if not lo <= v <= hi:
+            raise ValueError("%s: %d to %d" % (what, lo, hi))
+        return v
+
+    return get, put, parse
+
+
+def _text(off, size, what):
+    def get(raw):
+        return bytes(raw[off:off + size]).split(b"\0", 1)[0].decode(
+            "ascii", "replace")
+
+    def put(raw, v):
+        raw[off:off + size] = v.encode("ascii").ljust(size, b"\0")
+
+    def parse(text):
+        try:
+            text.encode("ascii")
+        except UnicodeEncodeError:
+            raise ValueError("%s: plain ASCII only" % what)
+        if len(text) > size - 1:
+            raise ValueError("%s: %u characters at most" % (what, size - 1))
+        return text
+
+    return get, put, parse
+
+
+def choice(group, label, rec, off, shift, width, choices, hint=""):
+    get, put = _bits(rec, off, shift, width)
+    return Field(group, label, rec, get, put, choices=choices, hint=hint)
+
+
+def number(group, label, rec, fmt, off, lo, hi, hint=""):
+    get, put, parse = _number(fmt, off, lo, hi, label)
+    return Field(group, label, rec, get, put, parse=parse, hint=hint)
+
+
+def text(group, label, rec, off, size, hint=""):
+    get, put, parse = _text(off, size, label)
+    return Field(group, label, rec, get, put, parse=parse, hint=hint)
+
+
+def _timezone():
+    def get(raw):
+        return struct.unpack_from("<b", raw, 4)[0]
+
+    def put(raw, v):
+        struct.pack_into("<b", raw, 4, v)
+
+    def fmt(v):
+        return "%+g" % (v / 2)
+
+    def parse(text):
+        try:
+            v = round(float(text.replace(",", ".")) * 2)
+        except ValueError:
+            raise ValueError("UTC offset: hours, as +1 or -3.5")
+        if not -24 <= v <= 28:
+            raise ValueError("UTC offset: -12 to +14 hours")
+        return v
+
+    return Field("Clock and GPS", "UTC offset (h)", REC_SETTINGS, get, put,
+                 fmt=fmt, parse=parse)
+
+
+def _pin():
+    def get(raw):
+        return struct.unpack_from("<H", raw, 0)[0]
+
+    def put(raw, v):
+        struct.pack_into("<HH", raw, 0, v, (~v) & 0xFFFF)
+
+    def fmt(v):
+        return "Off" if v == PIN_OFF else "%04u" % v
+
+    def parse(text):
+        if text.lower() in ("", "off"):
+            return PIN_OFF
+        if not (text.isdigit() and len(text) == 4):
+            raise ValueError("Power-on code: 4 digits, or Off")
+        return int(text)
+
+    return Field("Radio", "Power-on code", REC_PIN, get, put, fmt=fmt,
+                 parse=parse, hint="4 digits or Off")
+
+
+TIMERS = ["OFF", "5 s", "10 s", "15 s", "20 s", "25 s", "30 s", "1 min",
+          "2 min", "3 min", "4 min", "5 min", "15 min", "30 min", "45 min",
+          "1 hour"]
+VOICE = ["None", "Beep", "Low", "Medium", "High"]
+ON_OFF = ["Off", "On"]
+OFF_ON = ["On", "Off"]  # A bit set turns the thing off
+
+# Every setting the firmware keeps across power cycles, as its menus name
+# them. The TETRA late calls and encrypted calls are not kept: they are
+# not here.
+FIELDS = [
+    number("Display", "Brightness (%)", REC_SETTINGS, "<B", 0, 5, 100),
+    choice("Display", "Timer", REC_SETTINGS, 16, 0, 4, TIMERS),
+    choice("Display", "Battery icon", REC_SETTINGS, 29, 0, 8,
+           ["Percentage", "Icon"]),
+    choice("Display", "RX wake", REC_SETTINGS, 17, 6, 1, OFF_ON,
+           hint="A signal received wakes the screen"),
+    number("Radio", "Squelch", REC_SETTINGS, "<B", 2, 0, 15,
+           hint="0 to 15, 4 = S3"),
+    number("Radio", "VOX level", REC_SETTINGS, "<B", 3, 0, 255),
+    _pin(),
+    choice("TETRA", "Roaming", REC_SETTINGS, 17, 5, 1, ON_OFF),
+    choice("TETRA", "AFC", REC_SETTINGS, 17, 7, 1, OFF_ON),
+    number("TETRA", "AFC correction (Hz)", REC_AFC, "<h", 0, -32768,
+           32767, hint="Learned by the radio"),
+    choice("TETRA", "Tones", REC_SETTINGS, 30, 1, 1, OFF_ON),
+    choice("TETRA", "LIP requests", REC_SETTINGS, 30, 2, 1,
+           ["Show", "Hide"]),
+    text("M17", "Callsign", REC_SETTINGS, 6, 10),
+    text("M17", "Destination", REC_SETTINGS, 19, 10,
+         hint="Empty: broadcast"),
+    text("M17", "Meta text", REC_SETTINGS, 31, 53),
+    choice("M17", "CAN", REC_SETTINGS, 16, 4, 4,
+           [str(n) for n in range(16)]),
+    choice("M17", "CAN RX check", REC_SETTINGS, 18, 0, 8, ON_OFF),
+    number("DMR", "DMR ID", REC_DMR, "<I", 0, 0, DMR_ID_MAX,
+           hint="0: not set, no TX"),
+    number("DMR", "TG/ID", REC_DMR, "<I", 4, 0, DMR_ID_MAX),
+    choice("DMR", "Call", REC_DMR, 10, 0, 8, ["Group", "Private"]),
+    choice("DMR", "CC", REC_DMR, 8, 0, 8, [str(n) for n in range(16)]),
+    choice("DMR", "Slot", REC_DMR, 9, 0, 8, ["?", "1", "2"]),
+    choice("DMR", "TX polarity", REC_DMR, 11, 0, 8, ["Normal", "Inverted"]),
+    choice("Accessibility", "Macro latch", REC_SETTINGS, 17, 4, 1, ON_OFF),
+    choice("Accessibility", "Voice", REC_SETTINGS, 17, 0, 3, VOICE),
+    choice("Accessibility", "Phonetic", REC_SETTINGS, 17, 3, 1, ON_OFF),
+    choice("Clock and GPS", "GPS", REC_SETTINGS, 5, 0, 8, ON_OFF),
+    choice("Clock and GPS", "GPS sets time", REC_SETTINGS, 30, 0, 1,
+           ON_OFF),
+    _timezone(),
+]
+GROUPS = ["Display", "Radio", "TETRA", "M17", "DMR", "Accessibility",
+          "Clock and GPS"]
+
+
+def record_summary(records):
+    """What the settings area holds, short."""
+    out = []
+    vfo = records.get(REC_VFO)
+    if vfo is not None and len(vfo) >= CHANNEL_SIZE:
+        mem = Memory(bytes(vfo[:CHANNEL_SIZE]))
+        out.append("VFO %.5f MHz %s" % (mem.rx / 1e6, mem.mode_name()))
+    missing = [RECORD_NAMES[r] for r in (REC_SETTINGS, REC_DMR, REC_AFC,
+                                         REC_PIN) if r not in records]
+    if missing:
+        out.append("not stored yet, the defaults are shown: "
+                   + ", ".join(missing))
+    other = [r for r in records if r not in RECORD_NAMES]
+    if other:
+        out.append("%u record%s of another firmware kept as %s"
+                   % (len(other), "" if len(other) == 1 else "s",
+                      "it is" if len(other) == 1 else "they are"))
+    return "; ".join(out)
+
+
+def parse_storage(data):
+    """
+    The settings records and the memories of a file: a whole storage area
+    (32 kB) or a memory table alone (16 kB, records None).
+    """
+    if len(data) == STORAGE_SIZE:
+        return (parse_eeep(data[:EEEP_SIZE]),
+                parse_table(data[EEEP_SIZE:]))
+    if len(data) == TABLE_SIZE:
+        return None, parse_table(data)
+    raise TableError("%u bytes: a storage area has %u, a memory table %u"
+                     % (len(data), STORAGE_SIZE, TABLE_SIZE))
+
+
+def list_settings(records):
+    print(record_summary(records))
+    for group in GROUPS:
+        print("%s:" % group)
+        for f in FIELDS:
+            if f.group != group:
+                continue
+            raw = records.get(f.rec)
+            if raw is None:
+                raw = default_record(f.rec)
+            print("  %-22s %s" % (f.label, f.text(raw)))
+
+
 def config_path():
     base = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
     return os.path.join(base, "c62-memories.json")
@@ -373,14 +741,14 @@ def find_cskburn():
     return found or ""
 
 
-def cskburn_read_cmd(cskburn, port, path):
+def cskburn_read_cmd(cskburn, port, path, addr, size):
     return [cskburn, "-s", port, "-C", "6", "-b", "115200", "-v",
-            "--read", "0x%x:0x%x:%s" % (TABLE_ADDR, TABLE_SIZE, path)]
+            "--read", "0x%x:0x%x:%s" % (addr, size, path)]
 
 
-def cskburn_write_cmd(cskburn, port, path):
+def cskburn_write_cmd(cskburn, port, path, addr):
     return [cskburn, "-s", port, "-C", "6", "-b", "115200", "-v",
-            "--verify-all", "0x%x" % TABLE_ADDR, path]
+            "--verify-all", "0x%x" % addr, path]
 
 
 def backup_dir():
@@ -391,7 +759,10 @@ def backup_dir():
 
 def list_table(path):
     with open(path, "rb") as f:
-        memories = parse_table(f.read())
+        records, memories = parse_storage(f.read())
+    if records is not None:
+        list_settings(records)
+        print("Memories:")
     for i, mem in enumerate(memories):
         if mem is None:
             continue
@@ -414,17 +785,26 @@ def run_gui(path):
         def __init__(self, root):
             self.root = root
             self.memories = [None] * SLOTS
+            # The settings records, None for a memory table alone
+            self.records = None
             self.clipboard = None
             self.dirty = False
             self.busy = False
             self.path = None
             self.selected = 0
 
-            root.title("C62 memories")
-            root.minsize(900, 560)
+            root.title("C62 memories and settings")
+            root.minsize(900, 600)
             self._build_bar()
+            self.tabs = ttk.Notebook(root)
+            self.tabs.pack(fill="both", expand=True, padx=6)
+            self.mem_tab = ttk.Frame(self.tabs)
+            self.set_tab = ttk.Frame(self.tabs, padding=6)
+            self.tabs.add(self.mem_tab, text="Memories")
+            self.tabs.add(self.set_tab, text="Settings")
             self._build_table()
             self._build_form()
+            self._build_settings()
             self._build_log()
             self.refresh()
             self.select(0)
@@ -467,7 +847,7 @@ def run_gui(path):
                        command=self.open_file).pack(side="right", padx=4)
 
         def _build_table(self):
-            mid = ttk.Frame(self.root, padding=(6, 0))
+            mid = ttk.Frame(self.mem_tab, padding=(0, 6, 0, 0))
             mid.pack(fill="both", expand=True)
 
             pages = ttk.Frame(mid)
@@ -508,8 +888,8 @@ def run_gui(path):
             self.tree.bind("<<TreeviewSelect>>", self.on_select)
 
         def _build_form(self):
-            form = ttk.LabelFrame(self.root, text="Memory", padding=6)
-            form.pack(fill="x", padx=6, pady=6)
+            form = ttk.LabelFrame(self.mem_tab, text="Memory", padding=6)
+            form.pack(fill="x", pady=6)
             self.form_title = tk.StringVar()
             ttk.Label(form, textvariable=self.form_title,
                       font=("TkDefaultFont", 10, "bold")).grid(
@@ -588,6 +968,122 @@ def run_gui(path):
                     side="left", padx=(0, 4))
             self.hint = ttk.Label(buttons, foreground="#a05000")
             self.hint.pack(side="left", padx=8)
+
+        def _build_settings(self):
+            tab = self.set_tab
+            self.set_vars = []
+            self.set_widgets = []
+            for n, group in enumerate(GROUPS):
+                box = ttk.LabelFrame(tab, text=group, padding=6)
+                box.grid(row=n // 3, column=n % 3, sticky="nsew", padx=4,
+                         pady=4)
+                row = 0
+                for f in FIELDS:
+                    if f.group != group:
+                        continue
+                    ttk.Label(box, text=f.label).grid(row=row, column=0,
+                                                      sticky="e", padx=(0, 4),
+                                                      pady=1)
+                    var = tk.StringVar()
+                    if f.choices is not None:
+                        w = ttk.Combobox(box, textvariable=var,
+                                         values=f.choices, state="readonly",
+                                         width=11)
+                    else:
+                        w = ttk.Entry(box, textvariable=var, width=14)
+                    w.grid(row=row, column=1, sticky="w", pady=1)
+                    if f.hint:
+                        ttk.Label(box, text=f.hint, foreground="grey").grid(
+                            row=row + 1, column=1, sticky="w")
+                        row += 1
+                    row += 1
+                    self.set_vars.append(var)
+                    self.set_widgets.append(w)
+            for c in range(3):
+                tab.columnconfigure(c, weight=1)
+
+            buttons = ttk.Frame(tab)
+            buttons.grid(row=(len(GROUPS) + 2) // 3, column=0, columnspan=3,
+                         sticky="w", pady=(8, 0))
+            for label, cmd in (("Apply settings", self.apply_settings),
+                               ("Undo changes", self.load_settings),
+                               ("Defaults", self.default_settings)):
+                ttk.Button(buttons, text=label, command=cmd).pack(
+                    side="left", padx=(0, 4))
+            self.set_hint = ttk.Label(buttons, foreground="#a05000",
+                                      wraplength=600)
+            self.set_hint.pack(side="left", padx=8)
+            self.set_info = ttk.Label(tab, foreground="grey",
+                                      wraplength=860)
+            self.set_info.grid(row=(len(GROUPS) + 2) // 3 + 1, column=0,
+                               columnspan=3, sticky="w", pady=(6, 0))
+            self.load_settings()
+
+        # Settings ------------------------------------------------------
+
+        def record(self, rec):
+            """A record's bytes, the firmware's defaults if not stored."""
+            raw = self.records.get(rec) if self.records else None
+            return raw if raw is not None else default_record(rec)
+
+        def load_settings(self):
+            have = self.records is not None
+            for f, var, w in zip(FIELDS, self.set_vars, self.set_widgets):
+                var.set(f.text(self.record(f.rec)) if have else "")
+                if f.choices is not None:
+                    w.configure(state="readonly" if have else "disabled")
+                else:
+                    w.configure(state="normal" if have else "disabled")
+            self.set_hint.configure(text="")
+            if have:
+                self.set_info.configure(text=record_summary(self.records))
+            else:
+                self.set_info.configure(
+                    text="No settings: read the radio, or open a whole "
+                    "storage file (32 kB); a memory table alone (16 kB) "
+                    "has none.")
+
+        def apply_settings(self):
+            if self.records is None:
+                return
+            changed = {}
+            errors = []
+            for f, var in zip(FIELDS, self.set_vars):
+                if f.choices is not None and var.get() not in f.choices:
+                    continue  # A value this tool does not know: kept
+                try:
+                    value = f.value(var.get())
+                except ValueError as e:
+                    errors.append(str(e))
+                    continue
+                raw = changed.get(f.rec)
+                if raw is None:
+                    raw = bytearray(self.record(f.rec))
+                    changed[f.rec] = raw
+                f.put(raw, value)
+            if errors:
+                self.set_hint.configure(text="; ".join(errors))
+                return
+            n = 0
+            for rec, raw in changed.items():
+                if self.records.get(rec) != raw:
+                    self.records[rec] = raw
+                    n += 1
+            if n:
+                self.dirty = True
+                self.refresh()
+            self.load_settings()
+            self.set_hint.configure(
+                text="Applied: Write radio to send them" if n else
+                "Nothing changed")
+
+        def default_settings(self):
+            if self.records is None:
+                return
+            for f, var in zip(FIELDS, self.set_vars):
+                var.set(f.text(default_record(f.rec)))
+            self.set_hint.configure(
+                text="The firmware defaults: Apply settings to keep them")
 
         def _build_log(self):
             self.status = tk.StringVar(value=BURN_MODE_HINT)
@@ -836,24 +1332,35 @@ def run_gui(path):
 
         def load_table(self, data, path=None):
             try:
-                memories = parse_table(data)
+                records, memories = parse_storage(data)
             except TableError as e:
                 messagebox.showerror("C62 memories", str(e))
                 return False
+            self.records = records
             self.memories = memories
             self.path = path
             self.dirty = False
             self.refresh()
             self.select(self.selected)
+            self.load_settings()
             return True
+
+        def image(self):
+            """What a save or a write sends: the whole storage area, or
+            the memory table alone when there are no settings."""
+            table = build_table(self.memories)
+            if self.records is None:
+                return TABLE_ADDR, table
+            return STORAGE_ADDR, build_eeep(self.records) + table
 
         def open_file(self, path=None):
             if not self.discard_ok():
                 return
             if path is None:
                 path = filedialog.askopenfilename(
-                    title="Open a memory table",
-                    filetypes=[("Memory table", "*.bin"), ("All", "*")])
+                    title="Open a storage area or a memory table",
+                    filetypes=[("Storage or memories", "*.bin"),
+                               ("All", "*")])
             if not path:
                 return
             with open(path, "rb") as f:
@@ -862,13 +1369,14 @@ def run_gui(path):
 
         def save_file(self):
             path = filedialog.asksaveasfilename(
-                title="Save the memory table", defaultextension=".bin",
-                initialfile=os.path.basename(self.path or "memories.bin"),
-                filetypes=[("Memory table", "*.bin")])
+                title="Save the memories and settings",
+                defaultextension=".bin",
+                initialfile=os.path.basename(self.path or "storage.bin"),
+                filetypes=[("Storage or memories", "*.bin")])
             if not path:
                 return
             with open(path, "wb") as f:
-                f.write(build_table(self.memories))
+                f.write(self.image()[1])
             self.path = path
             self.dirty = False
             self.refresh()
@@ -945,8 +1453,8 @@ def run_gui(path):
             if not messagebox.askokcancel("Read radio", BURN_MODE_HINT):
                 return
             tmp = tempfile.mkdtemp(prefix="c62mem")
-            path = os.path.join(tmp, "memories.bin")
-            self.say("Reading the memories…")
+            path = os.path.join(tmp, "storage.bin")
+            self.say("Reading the settings and memories…")
 
             def done(code):
                 if code != 0 or not os.path.exists(path):
@@ -958,33 +1466,43 @@ def run_gui(path):
                 os.makedirs(backup_dir(), exist_ok=True)
                 stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
                 backup = os.path.join(backup_dir(),
-                                      "memories-%s.bin" % stamp)
+                                      "storage-%s.bin" % stamp)
                 with open(backup, "wb") as f:
                     f.write(data)
                 shutil.rmtree(tmp, ignore_errors=True)
                 if self.load_table(data):
-                    self.say("Read %u memories; a copy is in %s"
+                    self.say("Read the settings and %u memories; a copy is "
+                             "in %s"
                              % (sum(m is not None for m in self.memories),
                                 backup))
 
-            self.run(cskburn_read_cmd(tool, self.port.get(), path), done)
+            self.run(cskburn_read_cmd(tool, self.port.get(), path,
+                                      STORAGE_ADDR, STORAGE_SIZE), done)
 
         def write_radio(self):
             tool = self.tool()
             if tool is None:
                 return
             used = sum(m is not None for m in self.memories)
+            try:
+                addr, data = self.image()
+            except TableError as e:
+                messagebox.showerror("C62 memories", str(e))
+                return
+            what = ("the settings and these %u memories" if self.records
+                    is not None else "these %u memories") % used
             if not messagebox.askokcancel(
                     "Write radio",
-                    "Write these %u memories to the radio, replacing the "
-                    "ones it holds? Only the memory table (0x%x, 16 kB) is "
-                    "written.\n\n%s" % (used, TABLE_ADDR, BURN_MODE_HINT)):
+                    "Write %s to the radio, replacing what it holds? Only "
+                    "0x%x to 0x%x (%u kB) is written.\n\n%s"
+                    % (what, addr, addr + len(data), len(data) // 1024,
+                       BURN_MODE_HINT)):
                 return
             tmp = tempfile.mkdtemp(prefix="c62mem")
-            path = os.path.join(tmp, "memories.bin")
+            path = os.path.join(tmp, "storage.bin")
             with open(path, "wb") as f:
-                f.write(build_table(self.memories))
-            self.say("Writing the memories…")
+                f.write(data)
+            self.say("Writing %s…" % what)
 
             def done(code):
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -997,7 +1515,8 @@ def run_gui(path):
                 self.say("Written and verified: power the radio off and "
                          "on to use them")
 
-            self.run(cskburn_write_cmd(tool, self.port.get(), path), done)
+            self.run(cskburn_write_cmd(tool, self.port.get(), path, addr),
+                     done)
 
     root = tk.Tk()
     editor = Editor(root)
@@ -1009,9 +1528,11 @@ def run_gui(path):
 def main():
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("file", nargs="?", help="a memory table to open")
+    ap.add_argument("file", nargs="?",
+                    help="a storage area (32 kB) or a memory table (16 kB)")
     ap.add_argument("--list", action="store_true",
-                    help="print the memories of FILE, no window")
+                    help="print the settings and memories of FILE, no "
+                    "window")
     args = ap.parse_args()
     if args.list:
         if not args.file:

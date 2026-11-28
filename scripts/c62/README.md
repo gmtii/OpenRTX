@@ -744,11 +744,13 @@ partition (0x2b4000, 16 kB); each carries a magic and a CRC. Saving or
 deleting erases and writes 4 kB flash sectors with interrupts off: the
 audio may stutter for a moment.
 
-### Editing the memories on the PC
+### Editing the memories and settings on the PC
 
-`scripts/c62_memories.py` reads the memory table from the radio with
-`cskburn`, shows it by pages as the radio does, and writes it back. It
-writes only the table (`0x2b4000`, 16 kB): never the calibration.
+`scripts/c62_memories.py` reads the settings and the memory table from the
+radio with `cskburn`, shows the memories by pages as the radio does, and
+writes both back. It writes only the start of the OpenRTX storage
+partition (`0x2b0000`, 32 kB: the settings, then the memories): never the
+calibration.
 
 ```bash
 sudo apt install python3-tk        # Tk, if Python lacks it
@@ -759,14 +761,30 @@ Pick the port and the `cskburn` program once (they are remembered), put
 the radio in burn mode (section 2) and press **Read radio**. Pick a memory
 or an empty place, edit it and press **Apply**; **Copy**, **Cut** and
 **Paste** move memories between places, the buttons **0**-**9** go to a
-page. **Write radio** writes the table (burn mode again) and verifies it.
-**Open .bin** / **Save .bin** keep tables on the PC, and each table read
-from the radio is also kept in `~/.local/share/c62-memories/`, by date.
+page. **Write radio** writes the settings and the table (burn mode again)
+and verifies them. **Open .bin** / **Save .bin** keep them on the PC, and
+each read from the radio is also kept in `~/.local/share/c62-memories/`,
+by date.
+
+The **Settings** tab holds every setting the radio keeps across power
+cycles, grouped as in its menus: display (brightness, timer, battery icon,
+RX wake), radio (squelch, VOX, power-on code), TETRA
+(roaming, AFC and the correction it learned, tones, LIP requests), M17
+(callsign, destination, meta text, CAN, CAN RX check), DMR (ID, TG/ID,
+call, CC, slot, TX polarity), accessibility (macro latch, voice, phonetic)
+and clock. Change
+them and press **Apply settings**, then **Write radio**; **Defaults** fills
+in the firmware's defaults. A forgotten power-on code is set back to `Off`
+here. The TETRA late calls and encrypted calls are not kept by the radio,
+so they are not there. Settings the radio has not saved yet show their
+defaults; records of another firmware are written back as they were.
 
 Names are plain ASCII and the radio shows their first 16 characters; an
 empty name gets the radio's own (`FM 145.5000`). The tool knows the
 channel layout of this firmware: a table from a firmware whose channel
-differs in size is refused. `--list FILE` prints a table without a window.
+differs in size is refused. Files of 16 kB (a memory table alone, as the
+tool saved before) still open, without settings. `--list FILE` prints the
+settings and memories without a window.
 
 ## 12. Flashlight
 
