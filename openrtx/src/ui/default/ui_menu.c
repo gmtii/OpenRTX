@@ -376,6 +376,15 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
     }
 #endif
 
+#ifdef CONFIG_QTH_GRID
+    if(index == R_LOCATOR)
+    {
+        sniprintf(buf, max_len, "%s", last_state.qth_grid[0]
+                                          ? last_state.qth_grid : "-");
+        return 0;
+    }
+#endif
+
     if(index == R_TX_INHIBIT)
     {
         sniprintf(buf, max_len, "%s", last_state.settings.txInhibit
@@ -1435,6 +1444,24 @@ void _ui_drawSettingsRadio(ui_state_t* ui_state)
                       layout.horizontal_pad, layout.input_font,
                       TEXT_ALIGN_CENTER, color_white, "%s%cHz", buf, prefix);
     }
+#ifdef CONFIG_QTH_GRID
+    // The locator being typed, in a box as the M17 callsign
+    else if ((ui_state->menu_selected == R_LOCATOR) && (ui_state->edit_mode))
+    {
+        uint16_t rect_width = CONFIG_SCREEN_WIDTH - (layout.horizontal_pad * 2);
+        uint16_t rect_height = (CONFIG_SCREEN_HEIGHT - (layout.top_h + layout.bottom_h))/2;
+        point_t rect_origin = {(CONFIG_SCREEN_WIDTH - rect_width) / 2,
+                               (CONFIG_SCREEN_HEIGHT - rect_height) / 2};
+
+        gfx_printLine(1, 4, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.menu_font,
+                      TEXT_ALIGN_LEFT, color_white, "Locator");
+        gfx_drawRect(rect_origin, rect_width, rect_height, color_white, false);
+        gfx_printLine(1, 1, layout.top_h, CONFIG_SCREEN_HEIGHT - layout.bottom_h,
+                      layout.horizontal_pad, layout.input_font,
+                      TEXT_ALIGN_CENTER, color_white, ui_state->new_callsign);
+    }
+#endif
     else
     {
         // Print radio settings entries

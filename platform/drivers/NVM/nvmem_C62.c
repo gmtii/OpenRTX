@@ -45,6 +45,10 @@
 #ifdef CONFIG_BOOT_PIN
 #define PIN_ADDR (0x5000 + 2 * sizeof(uint16_t))
 #endif
+#ifdef CONFIG_QTH_GRID
+#define QTH_SIZE 8
+#define QTH_ADDR (0x6000 + QTH_SIZE)
+#endif
 
 /*
  * The flash takes writes in whole blocks of WRITE_BLOCK bytes: records are
@@ -439,6 +443,48 @@ int nvm_eraseStorage(void)
             ret = -1;
     }
     printk("NVM: storage erased (%d)\n", ret);
+    return ret;
+}
+#endif
+
+#ifdef CONFIG_QTH_GRID
+static char qthStored[QTH_SIZE];
+static bool qthKnown;
+
+int nvm_readQthGrid(char *grid)
+{
+    if (!ready)
+        return -1;
+
+    char rec[QTH_SIZE] = { 0 };
+    if (nvm_read(1, 0, QTH_ADDR, rec, sizeof(rec)) < 0)
+        return -1;
+    /* A string of 4 or 6 characters, or none */
+    rec[QTH_SIZE - 1] = '\0';
+    size_t len = strlen(rec);
+    if (len != 0 && len != 4 && len != 6)
+        return -1;
+    memcpy(grid, rec, QTH_SIZE);
+    memcpy(qthStored, rec, QTH_SIZE);
+    qthKnown = true;
+    return 0;
+}
+
+int nvm_writeQthGrid(const char *grid)
+{
+    if (!ready)
+        return -1;
+
+    char rec[QTH_SIZE] = { 0 };
+    strncpy(rec, grid, QTH_SIZE - 1);
+    if (qthKnown && memcmp(rec, qthStored, QTH_SIZE) == 0)
+        return 0;
+    int ret = nvm_write(1, 0, QTH_ADDR, rec, sizeof(rec));
+    if (ret == 0) {
+        memcpy(qthStored, rec, QTH_SIZE);
+        qthKnown = true;
+    }
+    printk("NVM: saved the locator \"%s\" (%d)\n", rec, ret);
     return ret;
 }
 #endif

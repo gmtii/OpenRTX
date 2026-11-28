@@ -215,6 +215,9 @@ const char *settings_radio_items[] =
     "Boot PIN",
 #endif
     "TX inhibit",
+#ifdef CONFIG_QTH_GRID
+    "Locator",
+#endif
 };
 
 #ifdef CONFIG_TETRA
@@ -2796,6 +2799,38 @@ void _ui_bootPinState(uint8_t *len, bool *wrong, int *waitS)
 }
 #endif
 
+#ifdef CONFIG_QTH_GRID
+/**
+ * A Maidenhead locator typed: 4 or 6 characters, field letters A-R, square
+ * digits, subsquare letters A-X, written as "IL18ul". Empty is none.
+ *
+ * @return true if it is one, put in that form in grid.
+ */
+static bool _ui_locatorCheck(char *grid)
+{
+    size_t len = strlen(grid);
+    if(len == 0)
+        return true;
+    if(len != 4 && len != 6)
+        return false;
+    for(size_t i = 0; i < len; i++)
+    {
+        char c = grid[i];
+        if(i == 2 || i == 3)
+        {
+            if(c < '0' || c > '9')
+                return false;
+            continue;
+        }
+        c |= 0x20;
+        if(c < 'a' || c > ((i < 2) ? 'r' : 'x'))
+            return false;
+        grid[i] = (i < 2) ? (char)(c - 0x20) : c;
+    }
+    return true;
+}
+#endif
+
 void ui_updateFSM(bool *sync_rtx)
 {
 #ifdef CONFIG_SPECTRUM
@@ -3969,6 +4004,41 @@ void ui_updateFSM(bool *sync_rtx)
                                 state.step_index %= n_freq_steps;
                             }
                             break;
+#ifdef CONFIG_QTH_GRID
+                        case R_LOCATOR:
+                            // Typed as the M17 callsign; ENTER keeps a valid
+                            // one (none if empty), ESC leaves it as it was
+                            if(msg.keys & KEY_ENTER)
+                            {
+                                char grid[sizeof(ui_state.new_callsign)];
+                                _ui_textInputConfirm(ui_state.new_callsign);
+                                strncpy(grid, ui_state.new_callsign,
+                                        sizeof(grid));
+                                grid[sizeof(grid) - 1] = '\0';
+                                if(strcmp(grid, "_") == 0)
+                                    grid[0] = '\0';
+                                if(_ui_locatorCheck(grid))
+                                {
+                                    strncpy(state.qth_grid, grid,
+                                            sizeof(state.qth_grid) - 1);
+                                    state.qth_grid[sizeof(state.qth_grid)
+                                                   - 1] = '\0';
+                                    ui_state.edit_mode = false;
+                                    vp_beep(BEEP_FUNCTION_LATCH_ON,
+                                            LONG_BEEP);
+                                }
+                                else
+                                    vp_beep(BEEP_FUNCTION_LATCH_OFF,
+                                            LONG_BEEP);
+                            }
+                            else if(msg.keys & (KEY_UP | KEY_DOWN | KEY_LEFT
+                                                | KEY_RIGHT))
+                                _ui_textInputDel(ui_state.new_callsign);
+                            else if(input_isCharPressed(msg))
+                                _ui_textInputKeypad(ui_state.new_callsign, 6,
+                                                    msg, true);
+                            break;
+#endif
 #ifdef CONFIG_BOOT_PIN
                         case R_BOOT_PIN:
                             // 4 digits and ENTER set the code, ENTER alone
@@ -4010,6 +4080,10 @@ void ui_updateFSM(bool *sync_rtx)
                     ownEnter = ownEnter
                             || (ui_state.menu_selected == R_BOOT_PIN);
 #endif
+#ifdef CONFIG_QTH_GRID
+                    ownEnter = ownEnter
+                            || (ui_state.menu_selected == R_LOCATOR);
+#endif
                     if((!ownEnter && msg.keys & KEY_ENTER) || msg.keys & KEY_ESC)
                         ui_state.edit_mode = false;
                 }
@@ -4035,6 +4109,11 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_BOOT_PIN
                     if (ui_state.menu_selected == R_BOOT_PIN)
                         _ui_pinClear();
+#endif
+#ifdef CONFIG_QTH_GRID
+                    if (ui_state.menu_selected == R_LOCATOR)
+                        _ui_textInputReset(ui_state.new_callsign,
+                                           sizeof(ui_state.new_callsign));
 #endif
                     // Reset input position
                     ui_state.input_position = 0;

@@ -62,6 +62,12 @@ void state_init()
     // The UI asks for it before anything else (see ui_init())
     state.boot_locked = (state.boot_pin != BOOT_PIN_OFF);
 #endif
+#ifdef CONFIG_QTH_GRID
+    if (nvm_readQthGrid(state.qth_grid) < 0) {
+        strncpy(state.qth_grid, CONFIG_QTH_GRID, sizeof(state.qth_grid) - 1);
+        state.qth_grid[sizeof(state.qth_grid) - 1] = '\0';
+    }
+#endif
 
 /*
      * Initialise remaining fields
@@ -103,6 +109,9 @@ void state_terminate()
 #endif
 #ifdef CONFIG_BOOT_PIN
     nvm_writeBootPin(state.boot_pin);
+#endif
+#ifdef CONFIG_QTH_GRID
+    nvm_writeQthGrid(state.qth_grid);
 #endif
     pthread_mutex_destroy(&state_mutex);
 }
@@ -146,6 +155,10 @@ static void saveOnChange()
 #ifdef CONFIG_BOOT_PIN
     uint16_t pin = state.boot_pin;
 #endif
+#ifdef CONFIG_QTH_GRID
+    char qth[sizeof(state.qth_grid)];
+    memcpy(qth, state.qth_grid, sizeof(qth));
+#endif
     pthread_mutex_unlock(&state_mutex);
 
     // Never store a brightness of 0, as in state_terminate()
@@ -162,6 +175,9 @@ static void saveOnChange()
 #endif
 #ifdef CONFIG_BOOT_PIN
     crc ^= ((uint32_t)pin + 1) * 2246822519u;
+#endif
+#ifdef CONFIG_QTH_GRID
+    crc ^= (uint32_t)crc_ccitt(qth, sizeof(qth)) * 3266489917u;
 #endif
     if (!crcKnown) {
         savedCrc = pendingCrc = crc;
@@ -190,6 +206,10 @@ static void saveOnChange()
 #ifdef CONFIG_BOOT_PIN
     if (ret == 0)
         ret = nvm_writeBootPin(pin);
+#endif
+#ifdef CONFIG_QTH_GRID
+    if (ret == 0)
+        ret = nvm_writeQthGrid(qth);
 #endif
     if (ret == 0)
         savedCrc = crc;

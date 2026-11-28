@@ -61,7 +61,7 @@ docker run --rm -it --user "$(id -u):$(id -g)" \
 | `C62_AM` | `ON` | AM receive mode "AM", for the air band (section 7) |
 | `C62_ACARS` | `ON` | ACARS receive mode "ACARS" (section 13) |
 | `C62_AIS` | `ON` | AIS receive mode "AIS" (section 14) |
-| `C62_QTH_GRID` | `IL18ul` | Own Maidenhead locator: centre of the DMR and AIS radar and origin of the distances (sections 6 and 14); empty for none |
+| `C62_QTH_GRID` | `IL18ul` | Default own Maidenhead locator: centre of the DMR, AIS and TETRA radar and origin of the distances (sections 6 and 14); **Settings > Radio > Locator** changes it on the radio. Empty: none until one is set there |
 | `C62_FM_BROADCAST` | `ON` | Broadcast FM radio on the BK1080, MONI + # (section 15) |
 | `C62_SPECTRUM` | `ON` | Spectrum view, MONI + 0 on the VFO screen (section 9) |
 | `C62_RICH_UI` | `ON` | Main screen with a mode badge, the receiver state (RX, TX, SYNC, LOCK), call cards and a segmented S-meter, also in the macro menu (squelch level and threshold in FM and AM); macro keys 7 and 8 set the frequency step instead of the brightness. `OFF` keeps the default OpenRTX screen and macro menu |
@@ -712,6 +712,16 @@ cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --erase 0x2b0000:0x4000
 off) stops every transmission, in every mode and on the VFO and the
 memories alike: the PTT does nothing. It is kept across power cycles.
 
+**Locator.** **Settings > Radio > Locator** sets the own Maidenhead
+locator, the centre of the radars and the origin of the distances: ENTER,
+type it as the M17 callsign (the keys cycle through their letters and
+digit, UP or DOWN deletes the last one) and ENTER. 4 characters (`IL18`,
+the square's centre) or 6 (`IL18ul`); it is written as `IL18ul` whatever
+the case typed. A wrong one beeps and stays to be corrected, ENTER with
+nothing typed leaves no locator (the radars then say `No locator`), ESC
+leaves it as it was. It is kept in a record of its own; until one is set,
+the build's `C62_QTH_GRID` is used.
+
 ## 11. Channel memories
 
 The 128 memories keep their place, M001 to M128, shown by pages of a
@@ -786,7 +796,7 @@ by date.
 
 The **Settings** tab holds every setting the radio keeps across power
 cycles, grouped as in its menus: display (brightness, timer, battery icon,
-RX wake), radio (squelch, VOX, power-on code, TX inhibit), TETRA
+RX wake), radio (squelch, VOX, power-on code, locator, TX inhibit), TETRA
 (roaming, AFC and the correction it learned, tones, LIP requests), M17
 (callsign, destination, meta text, CAN, CAN RX check), DMR (ID, TG/ID,
 call, CC, slot, TX polarity), accessibility (macro latch, voice, phonetic)

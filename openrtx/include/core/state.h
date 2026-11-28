@@ -54,6 +54,9 @@ typedef struct {
     uint16_t boot_pin; // Code asked at power on, 0-9999, BOOT_PIN_OFF none
     bool boot_locked;  // Waiting for it: no reception, no transmission
 #endif
+#ifdef CONFIG_QTH_GRID
+    char qth_grid[8]; // Own Maidenhead locator, 4 or 6 characters, or ""
+#endif
     gps_t gps_data;
     bool gps_set_time;
     bool gpsDetected;

@@ -180,6 +180,9 @@ enum settingsRadioItems
     R_BOOT_PIN,
 #endif
     R_TX_INHIBIT,
+#ifdef CONFIG_QTH_GRID
+    R_LOCATOR,
+#endif
 };
 
 #ifdef CONFIG_TETRA

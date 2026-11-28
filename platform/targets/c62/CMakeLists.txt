@@ -111,9 +111,10 @@ option(C62_SPECTRUM "Spectrum view" ON)
 # C62_RICH_UI: main screen with a mode badge, the receiver state, call
 #   cards and a segmented S-meter (CONFIG_UI_RICH_MAIN).
 option(C62_RICH_UI "Rich main screen" ON)
-# C62_QTH_GRID: own Maidenhead locator (6 characters), the centre of the AIS
-#   and DMR position radar and the origin of the distances shown; empty for
-#   no radar.
+# C62_QTH_GRID: own Maidenhead locator (4 or 6 characters), the centre of
+#   the AIS, DMR and TETRA position radar and the origin of the distances
+#   shown. Only the default: Settings > Radio > Locator changes it, and it
+#   is kept. Empty: no locator until one is set there.
 set(C62_QTH_GRID "IL18ul" CACHE STRING "Own Maidenhead locator")
 
 if(C62_WIDE_RX)
@@ -363,9 +364,8 @@ endif()
 target_compile_definitions(app PRIVATE CONFIG_UI_SAVE_CHANNEL
                                        CONFIG_UI_FLASHLIGHT)
 
-if(NOT C62_QTH_GRID STREQUAL "")
-  target_compile_definitions(app PRIVATE CONFIG_QTH_GRID="${C62_QTH_GRID}")
-endif()
+# The locator, set in the menu: the build's one is its default
+target_compile_definitions(app PRIVATE CONFIG_QTH_GRID="${C62_QTH_GRID}")
 
 if(C62_RICH_UI)
   # Also the frequency step on macro keys 7 and 8, in place of the

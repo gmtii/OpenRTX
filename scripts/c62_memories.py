@@ -378,12 +378,14 @@ REC_SETTINGS = 0x2000 + SETTINGS_SIZE
 REC_DMR = 0x3000 + DMR_SIZE
 REC_AFC = 0x4000 + 2
 REC_PIN = 0x5000 + 4
+REC_QTH = 0x6000 + 8
 RECORD_NAMES = {
     REC_VFO: "VFO",
     REC_SETTINGS: "Settings",
     REC_DMR: "DMR settings",
     REC_AFC: "TETRA frequency correction",
     REC_PIN: "Power-on code",
+    REC_QTH: "Locator",
 }
 PIN_OFF = 0xFFFF
 PIN_WIPE = 1234  # Typed at power on, it erases everything stored
@@ -412,6 +414,8 @@ def default_record(addr):
         return raw
     if addr == REC_AFC:
         return bytearray(padded(2))
+    if addr == REC_QTH:
+        return bytearray(8)
     if addr == REC_PIN:
         raw = bytearray(padded(4))
         struct.pack_into("<HH", raw, 0, PIN_OFF, (~PIN_OFF) & 0xFFFF)
@@ -616,6 +620,26 @@ def _pin():
                  parse=parse, hint="4 digits or Off")
 
 
+def _locator():
+    get, put, _ = _text(0, 8, "Locator")
+
+    def parse(text):
+        g = text.strip()
+        if not g:
+            return ""
+        ok = len(g) in (4, 6) and all(
+            ("A" <= c.upper() <= "R") if i < 2 else
+            c.isdigit() if i < 4 else ("A" <= c.upper() <= "X")
+            for i, c in enumerate(g))
+        if not ok:
+            raise ValueError("Locator: 4 or 6 characters, as IL18 or "
+                             "IL18ul")
+        return g[:2].upper() + g[2:4] + g[4:].lower()
+
+    return Field("Radio", "Locator", REC_QTH, get, put, parse=parse,
+                 hint="Not stored: the build's C62_QTH_GRID")
+
+
 TIMERS = ["OFF", "5 s", "10 s", "15 s", "20 s", "25 s", "30 s", "1 min",
           "2 min", "3 min", "4 min", "5 min", "15 min", "30 min", "45 min",
           "1 hour"]
@@ -637,6 +661,7 @@ FIELDS = [
            hint="0 to 15, 4 = S3"),
     number("Radio", "VOX level", REC_SETTINGS, "<B", 3, 0, 255),
     _pin(),
+    _locator(),
     choice("Radio", "TX inhibit", REC_SETTINGS, 30, 3, 1, ON_OFF,
            hint="On: no transmission at all"),
     choice("TETRA", "Roaming", REC_SETTINGS, 17, 5, 1, ON_OFF),
@@ -680,7 +705,8 @@ def record_summary(records):
         mem = Memory(bytes(vfo[:CHANNEL_SIZE]))
         out.append("VFO %.5f MHz %s" % (mem.rx / 1e6, mem.mode_name()))
     missing = [RECORD_NAMES[r] for r in (REC_SETTINGS, REC_DMR, REC_AFC,
-                                         REC_PIN) if r not in records]
+                                         REC_PIN, REC_QTH)
+               if r not in records]
     if missing:
         out.append("not stored yet, the defaults are shown: "
                    + ", ".join(missing))
@@ -1072,6 +1098,10 @@ def run_gui(path):
                 return
             n = 0
             for rec, raw in changed.items():
+                # Defaults not stored stay so: the firmware's own default
+                # (the build's locator) keeps its say
+                if rec not in self.records and raw == default_record(rec):
+                    continue
                 if self.records.get(rec) != raw:
                     self.records[rec] = raw
                     n += 1

@@ -1061,21 +1061,33 @@ struct radarPoint {
 };
 
 /**
- * The own QTH, the centre of its Maidenhead locator (CONFIG_QTH_GRID).
+ * The own QTH, the centre of its Maidenhead locator (Settings > Radio >
+ * Locator): of the square for 4 characters, of the subsquare for 6.
  *
- * @return false if the locator is not a valid one of 6 characters.
+ * @return false, and 0, 0, if there is no valid locator.
  */
 static bool _ui_qth(float *lat, float *lon)
 {
-    const char *g = CONFIG_QTH_GRID;
-    if(strlen(g) < 6)
+    const char *g = last_state.qth_grid;
+    size_t len = strlen(g);
+    *lat = 0;
+    *lon = 0;
+    if(len != 4 && len != 6)
         return false;
     int f0 = (g[0] | 0x20) - 'a', f1 = (g[1] | 0x20) - 'a';
     int s0 = g[2] - '0', s1 = g[3] - '0';
-    int u0 = (g[4] | 0x20) - 'a', u1 = (g[5] | 0x20) - 'a';
     if(f0 < 0 || f0 > 17 || f1 < 0 || f1 > 17 || s0 < 0 || s0 > 9
-       || s1 < 0 || s1 > 9 || u0 < 0 || u0 > 23 || u1 < 0 || u1 > 23)
+       || s1 < 0 || s1 > 9)
         return false;
+    float u0 = 11.5f, u1 = 11.5f; /* The square's centre: subsquare "mm" */
+    if(len == 6)
+    {
+        int a = (g[4] | 0x20) - 'a', b = (g[5] | 0x20) - 'a';
+        if(a < 0 || a > 23 || b < 0 || b > 23)
+            return false;
+        u0 = a;
+        u1 = b;
+    }
     *lon = -180.0f + f0 * 20 + s0 * 2 + (u0 + 0.5f) * (5.0f / 60);
     *lat = -90.0f + f1 * 10 + s1 + (u1 + 0.5f) * (2.5f / 60);
     return true;
@@ -1152,7 +1164,13 @@ static float _ui_drawRadar(const struct radarPoint *pts, int n, int sel,
                            float unitKm)
 {
     float lat0, lon0;
-    _ui_qth(&lat0, &lon0);
+    if(!_ui_qth(&lat0, &lon0))
+    {
+        point_t pos = { layout.horizontal_pad, (int16_t)(layout.top_h + 22) };
+        gfx_print(pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, info_grey,
+                  "No locator: Settings > Radio");
+        return ranges[0];
+    }
     const point_t c = { (int16_t)(RADAR_R + 2),
                         (int16_t)(layout.top_h + 4 + RADAR_R) };
 

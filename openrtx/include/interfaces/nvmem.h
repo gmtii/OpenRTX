@@ -265,6 +265,25 @@ int nvm_writeBootPin(uint16_t pin);
 int nvm_eraseStorage(void);
 #endif
 
+#ifdef CONFIG_QTH_GRID
+/**
+ * Read the own Maidenhead locator, kept apart from the settings so that
+ * their layout stays.
+ *
+ * @param grid: 8 characters: the locator, 4 or 6 of them, or "" for none.
+ * @return 0 on success, -1 if none is stored.
+ */
+int nvm_readQthGrid(char *grid);
+
+/**
+ * Write the own Maidenhead locator, if it changed.
+ *
+ * @param grid: 8 characters: the locator, 4 or 6 of them, or "" for none.
+ * @return 0 on success, -1 on failure.
+ */
+int nvm_writeQthGrid(const char *grid);
+#endif
+
 #ifdef __cplusplus
 }
 #endif
