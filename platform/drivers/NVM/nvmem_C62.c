@@ -406,4 +406,39 @@ int nvm_writeBootPin(uint16_t pin)
            (pin == BOOT_PIN_OFF) ? "off" : "on", ret);
     return ret;
 }
+
+int nvm_eraseStorage(void)
+{
+    /* No settings save may write after it */
+    ready = false;
+
+    /*
+     * The whole OpenRTX storage partition, the 4 kB sectors not already
+     * blank, so that it takes a moment and not the whole partition's erase
+     */
+    const uint32_t base = FIXED_PARTITION_OFFSET(storage_partition);
+    const uint32_t size = FIXED_PARTITION_SIZE(storage_partition);
+    const uint32_t sector = 4096;
+    uint32_t buf[64];
+    int ret = 0;
+    for (uint32_t off = 0; off < size; off += sector) {
+        bool blank = true;
+        for (uint32_t pos = 0; blank && pos < sector; pos += sizeof(buf)) {
+            if (nvm_devRead(&eflash, base + off + pos, buf, sizeof(buf)) < 0) {
+                blank = false;
+                break;
+            }
+            for (size_t i = 0; i < ARRAY_SIZE(buf); i++) {
+                if (buf[i] != 0xFFFFFFFF) {
+                    blank = false;
+                    break;
+                }
+            }
+        }
+        if (!blank && nvm_devErase(&eflash, base + off, sector) < 0)
+            ret = -1;
+    }
+    printk("NVM: storage erased (%d)\n", ret);
+    return ret;
+}
 #endif

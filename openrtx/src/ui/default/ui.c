@@ -2720,6 +2720,7 @@ static bool _ui_pinType(kbd_msg_t msg)
 /**
  * Power-on code screen: the 4 digits, checked on the last one. The right
  * code lets the radio start; after three wrong ones the keys wait 30 s.
+ * The wipe code, BOOT_PIN_WIPE, erases everything stored and restarts.
  */
 static void _ui_fsm_bootPin(kbd_msg_t msg, bool *sync_rtx)
 {
@@ -2750,6 +2751,14 @@ static void _ui_fsm_bootPin(kbd_msg_t msg, bool *sync_rtx)
         *sync_rtx = true;
         vp_beep(BEEP_FUNCTION_LATCH_ON, LONG_BEEP);
         return;
+    }
+
+    // The wipe code: everything stored erased, then a fresh start
+    if(_ui_pinValue() == BOOT_PIN_WIPE)
+    {
+        _ui_pinClear();
+        nvm_eraseStorage();
+        platform_terminate();
     }
 
     _ui_pinClear();
@@ -3966,7 +3975,15 @@ void ui_updateFSM(bool *sync_rtx)
                             // turns it off, ESC leaves it as it was
                             if(msg.keys & KEY_ENTER)
                             {
-                                if(ui_state.pin_len == 4)
+                                // The wipe code cannot be the code
+                                if((ui_state.pin_len == 4)
+                                   && (_ui_pinValue() == BOOT_PIN_WIPE))
+                                {
+                                    _ui_pinClear();
+                                    vp_beep(BEEP_FUNCTION_LATCH_OFF,
+                                            LONG_BEEP);
+                                }
+                                else if(ui_state.pin_len == 4)
                                 {
                                     state.boot_pin = _ui_pinValue();
                                     ui_state.edit_mode = false;

@@ -692,10 +692,17 @@ neither receives nor transmits, and no other screen or macro opens, until
 the four digits are typed: the right code starts it, a wrong one clears
 the boxes (`Wrong code`), and after three wrong ones in a row the keys
 wait 30 s. The code is kept in a record of its own, like the DMR
-settings. A code forgotten: erase the settings area, which brings the
-settings, the VFO, the DMR settings, the TETRA frequency correction and
-the code back to their defaults and keeps the memories (radio in burn
-mode, section 2):
+settings. **1234** is the wipe code and cannot be set as the code: typed
+on the code screen, it erases everything OpenRTX keeps (the whole storage
+partition, `0x2b0000`: settings, VFO, DMR settings, TETRA frequency
+correction, the code and all the memories) and restarts the radio, which
+comes back with the defaults and asks no code. The calibration and the
+firmware are not touched. It works only while a code is set, as without
+one no code is asked. A code forgotten: set it to `Off` with
+`scripts/c62_memories.py` (section 11), or erase the settings area, which
+brings the settings, the VFO, the DMR settings, the TETRA frequency
+correction and the code back to their defaults and keeps the memories
+(radio in burn mode, section 2):
 
 ```bash
 cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --erase 0x2b0000:0x4000

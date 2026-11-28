@@ -254,6 +254,15 @@ int nvm_readBootPin(uint16_t *pin);
  * @return 0 on success, -1 on failure.
  */
 int nvm_writeBootPin(uint16_t pin);
+
+/**
+ * Erase everything OpenRTX keeps: settings, codes and memories. Nothing
+ * is written to the storage after it, so that a reset starts from the
+ * defaults.
+ *
+ * @return 0 on success, -1 on failure.
+ */
+int nvm_eraseStorage(void);
 #endif
 
 #ifdef __cplusplus

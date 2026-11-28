@@ -34,6 +34,8 @@ display_timer_t;
 #ifdef CONFIG_BOOT_PIN
 /* No code asked at power on (state_t.boot_pin) */
 #define BOOT_PIN_OFF 0xFFFF
+/* The code that, typed at power on, erases the storage (nvm_eraseStorage) */
+#define BOOT_PIN_WIPE 1234
 #endif
 
 typedef struct

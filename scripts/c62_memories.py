@@ -386,6 +386,7 @@ RECORD_NAMES = {
     REC_PIN: "Power-on code",
 }
 PIN_OFF = 0xFFFF
+PIN_WIPE = 1234  # Typed at power on, it erases everything stored
 DMR_ID_MAX = 16777215
 
 
@@ -606,6 +607,9 @@ def _pin():
             return PIN_OFF
         if not (text.isdigit() and len(text) == 4):
             raise ValueError("Power-on code: 4 digits, or Off")
+        if int(text) == PIN_WIPE:
+            raise ValueError("Power-on code: %04u is the wipe code"
+                             % PIN_WIPE)
         return int(text)
 
     return Field("Radio", "Power-on code", REC_PIN, get, put, fmt=fmt,
