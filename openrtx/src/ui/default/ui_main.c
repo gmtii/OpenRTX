@@ -3253,15 +3253,18 @@ static void _ui_richTop(ui_state_t *ui_state, bool callShown)
 
 /**
  * VFO or memory tag at the start of the information line: an outlined
- * "VFO", or the memory number filled.
+ * "VFO", or the memory number filled, after its page in a bank.
  *
  * @return the x right after it.
  */
 static int16_t _ui_richMemTag(int16_t y)
 {
-    char tag[8];
+    char tag[12];
     bool mem = (last_state.ui_screen == MAIN_MEM);
-    if(mem)
+    if(mem && last_state.bank_enabled)
+        sniprintf(tag, sizeof(tag), "P%u M%03u", last_state.bank,
+                  last_state.channel_index + 1);
+    else if(mem)
         sniprintf(tag, sizeof(tag), "M%03u", last_state.channel_index + 1);
     else
         sniprintf(tag, sizeof(tag), "VFO");

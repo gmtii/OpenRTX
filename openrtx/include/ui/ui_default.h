@@ -27,6 +27,8 @@
 #ifdef CONFIG_UI_SAVE_CHANNEL
 // Memory slots the CPS can hold, each in its place
 #define SAVE_MAX_CHANNELS 128
+// Banks: the first pages of memory slots, 0 to 9, as the number keys pick
+#define SAVE_BANKS 10
 #endif
 
 enum uiScreen

@@ -683,6 +683,16 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
 {
     channel_t channel;
     int32_t selected_channel = channel_index;
+#ifdef CONFIG_UI_SAVE_CHANNEL
+    // The banks are pages of memory slots: the index is a slot all the
+    // same, and a memory outside the bank's page leaves the bank
+    if(state.bank_enabled)
+    {
+        uint8_t rows = _ui_menuRows();
+        if((channel_index / rows) != state.bank)
+            state.bank_enabled = false;
+    }
+#else
     // If a bank is active, get index from current bank
     if(state.bank_enabled)
     {
@@ -692,6 +702,7 @@ static int _ui_fsm_loadChannel(int16_t channel_index, bool *sync_rtx)
             return -1;
         channel_index = cps_readBankData(state.bank, channel_index);
     }
+#endif
 
     int result = cps_readChannel(&channel, channel_index);
     // Read successful and channel is valid
@@ -1325,6 +1336,43 @@ static int16_t _ui_nearestMemory(int16_t index)
 }
 
 /**
+ * The memory after or before one on the memory screen: in a bank, the
+ * next one of its page, round it; else the next one of all.
+ *
+ * @return its slot, -1 if there is none.
+ */
+static int16_t _ui_stepMemory(int16_t from, int8_t dir)
+{
+    if(!state.bank_enabled)
+        return _ui_nextMemory(from, dir);
+
+    int16_t rows = _ui_menuRows();
+    int16_t first = state.bank * rows;
+    int16_t pos = from - first;
+    for(int16_t k = 1; k <= rows; k++)
+    {
+        int16_t i = first + (((pos + dir * k) % rows) + rows) % rows;
+        if(_ui_memoryUsed(i))
+            return i;
+    }
+    return -1;
+}
+
+/**
+ * Memories in a bank, a page of memory slots: -1 if there is no such page.
+ */
+int _ui_bankMemories(uint16_t bank)
+{
+    uint8_t rows = _ui_menuRows();
+    if(bank >= SAVE_BANKS)
+        return -1;
+    int count = 0;
+    for(uint8_t i = 0; i < rows; i++)
+        count += _ui_memoryUsed(bank * rows + i);
+    return count;
+}
+
+/**
  * The first empty memory slot, the last one if all are taken.
  */
 static uint16_t _ui_firstFreeMemory(void)
@@ -1344,7 +1392,7 @@ static uint16_t _ui_firstFreeMemory(void)
 static void _ui_openMemories(void)
 {
     int16_t sel = -1;
-    if((state.ui_screen == MAIN_MEM) && !state.bank_enabled)
+    if(state.ui_screen == MAIN_MEM)
         sel = _ui_nearestMemory(state.channel_index);
     if(sel < 0)
         sel = _ui_nearestMemory(0);
@@ -3308,7 +3356,7 @@ void ui_updateFSM(bool *sync_rtx)
                     {
 #ifdef CONFIG_UI_SAVE_CHANNEL
                         // The next memory, past the empty slots
-                        int16_t next = _ui_nextMemory(state.channel_index, 1);
+                        int16_t next = _ui_stepMemory(state.channel_index, 1);
                         if(next >= 0)
                             _ui_fsm_loadChannel(next, sync_rtx);
 #else
@@ -3321,7 +3369,7 @@ void ui_updateFSM(bool *sync_rtx)
                     else if(msg.keys & KEY_DOWN || msg.keys & KNOB_LEFT)
                     {
 #ifdef CONFIG_UI_SAVE_CHANNEL
-                        int16_t prev = _ui_nextMemory(state.channel_index, -1);
+                        int16_t prev = _ui_stepMemory(state.channel_index, -1);
                         if(prev >= 0)
                             _ui_fsm_loadChannel(prev, sync_rtx);
 #else
@@ -3410,6 +3458,14 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuUp(1);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                 {
+#ifdef CONFIG_UI_SAVE_CHANNEL
+                    if(state.ui_screen == MENU_BANK)
+                    {
+                        // "All channels", then the pages
+                        if(ui_state.menu_selected < SAVE_BANKS)
+                            ui_state.menu_selected += 1;
+                    }
+#else
                     if(state.ui_screen == MENU_BANK)
                     {
                         bankHdr_t bank;
@@ -3419,6 +3475,7 @@ void ui_updateFSM(bool *sync_rtx)
                         if(cps_readBankHeader(&bank, ui_state.menu_selected) != -1)
                             ui_state.menu_selected += 1;
                     }
+#endif
                     else if(state.ui_screen == MENU_CHANNEL)
                     {
                         channel_t channel;
@@ -3434,6 +3491,42 @@ void ui_updateFSM(bool *sync_rtx)
                 }
                 else if(msg.keys & KEY_ENTER)
                 {
+#ifdef CONFIG_UI_SAVE_CHANNEL
+                    if(state.ui_screen == MENU_BANK)
+                    {
+                        // A page of memories: its first one. "All
+                        // channels" keeps the memory in use.
+                        int16_t mem;
+                        if(ui_state.menu_selected == 0)
+                        {
+                            state.bank_enabled = false;
+                            mem = _ui_nearestMemory(state.channel_index);
+                        }
+                        else
+                        {
+                            uint16_t bank = ui_state.menu_selected - 1;
+                            int16_t first = bank * _ui_menuRows();
+                            mem = _ui_nextMemory(first - 1, 1);
+                            if((mem >= 0)
+                               && ((mem / _ui_menuRows()) == bank))
+                            {
+                                state.bank_enabled = true;
+                                state.bank = bank;
+                            }
+                            else
+                                mem = -1;
+                        }
+                        if(mem < 0)
+                            vp_beep(BEEP_FUNCTION_LATCH_OFF, LONG_BEEP);
+                        else
+                        {
+                            if(ui_state.last_main_state == MAIN_VFO)
+                                state.vfo_channel = state.channel;
+                            _ui_fsm_loadChannel(mem, sync_rtx);
+                            state.ui_screen = MAIN_MEM;
+                        }
+                    }
+#else
                     if(state.ui_screen == MENU_BANK)
                     {
                         bankHdr_t newbank;
@@ -3458,6 +3551,7 @@ void ui_updateFSM(bool *sync_rtx)
                             state.ui_screen = MAIN_MEM;
                         }
                     }
+#endif
                     if(state.ui_screen == MENU_CHANNEL)
                     {
 #ifdef CONFIG_UI_SAVE_CHANNEL

@@ -633,6 +633,16 @@ int _ui_getBankName(char *buf, uint8_t max_len, uint8_t index)
     {
         strncpy(buf, currentLanguage->allChannels, max_len);
     }
+#ifdef CONFIG_UI_SAVE_CHANNEL
+    // The pages of memories, with how many each holds
+    else
+    {
+        extern int _ui_bankMemories(uint16_t bank);
+        result = _ui_bankMemories(index - 1);
+        if(result >= 0)
+            sniprintf(buf, max_len, "Page %u (%d)", index - 1, result);
+    }
+#else
     else
     {
         bankHdr_t bank;
@@ -640,6 +650,7 @@ int _ui_getBankName(char *buf, uint8_t max_len, uint8_t index)
         if(result != -1)
             sniprintf(buf, max_len, "%s", bank.name);
     }
+#endif
     return result;
 }
 

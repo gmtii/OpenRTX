@@ -739,6 +739,13 @@ Memories saved before every mode had its label (ACARS and AIS ones, named
 The main screen starts its information line with `VFO`, or with the
 memory number (`M001`) in yellow.
 
+**Menu > Banks** lists **All channels** and the pages 0 to 9 as banks,
+each with the memories it holds (`Page 2 (4)`). ENTER on a page loads its
+first memory, and UP and DOWN on the memory screen then go round that
+page's memories only; the information line shows the page before the
+memory (`P2 M013`). An empty page beeps and stays. **All channels**, or
+loading a memory of another page (from the list, P1), leaves the bank.
+
 Up to 128 memories live after the saved settings in the OpenRTX storage
 partition (0x2b4000, 16 kB); each carries a magic and a CRC. Saving or
 deleting erases and writes 4 kB flash sectors with interrupts off: the
