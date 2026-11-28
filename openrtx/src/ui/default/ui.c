@@ -214,6 +214,7 @@ const char *settings_radio_items[] =
 #ifdef CONFIG_BOOT_PIN
     "Boot PIN",
 #endif
+    "TX inhibit",
 };
 
 #ifdef CONFIG_TETRA
@@ -3999,6 +4000,16 @@ void ui_updateFSM(bool *sync_rtx)
                     _ui_menuUp(settings_radio_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_radio_num);
+                else if((msg.keys & KEY_ENTER)
+                        && (ui_state.menu_selected == R_TX_INHIBIT))
+                {
+                    // On and off with ENTER, no edit mode
+                    state.settings.txInhibit = !state.settings.txInhibit;
+                    *sync_rtx = true;
+                    vp_beep(state.settings.txInhibit ? BEEP_FUNCTION_LATCH_ON
+                                                     : BEEP_FUNCTION_LATCH_OFF,
+                            LONG_BEEP);
+                }
                 else if(msg.keys & KEY_ENTER) {
                     ui_state.edit_mode = true;
                     // If we are entering R_OFFSET clear temp offset

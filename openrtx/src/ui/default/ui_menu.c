@@ -376,6 +376,14 @@ int _ui_getRadioValueName(char *buf, uint8_t max_len, uint8_t index)
     }
 #endif
 
+    if(index == R_TX_INHIBIT)
+    {
+        sniprintf(buf, max_len, "%s", last_state.settings.txInhibit
+                                          ? currentLanguage->on
+                                          : currentLanguage->off);
+        return 0;
+    }
+
     // Only returning the sign
     if(index == R_DIRECTION)
     {

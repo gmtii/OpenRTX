@@ -701,6 +701,10 @@ mode, section 2):
 cskburn -s /dev/ttyUSB0 -C 6 -b 115200 -v --erase 0x2b0000:0x4000
 ```
 
+**TX inhibit.** **Settings > Radio > TX inhibit** (ENTER turns it on and
+off) stops every transmission, in every mode and on the VFO and the
+memories alike: the PTT does nothing. It is kept across power cycles.
+
 ## 11. Channel memories
 
 The 128 memories keep their place, M001 to M128, shown by pages of a
@@ -775,7 +779,7 @@ by date.
 
 The **Settings** tab holds every setting the radio keeps across power
 cycles, grouped as in its menus: display (brightness, timer, battery icon,
-RX wake), radio (squelch, VOX, power-on code), TETRA
+RX wake), radio (squelch, VOX, power-on code, TX inhibit), TETRA
 (roaming, AFC and the correction it learned, tones, LIP requests), M17
 (callsign, destination, meta text, CAN, CAN RX check), DMR (ID, TG/ID,
 call, CC, slot, TX polarity), accessibility (macro latch, voice, phonetic)

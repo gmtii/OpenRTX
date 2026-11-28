@@ -58,7 +58,8 @@ typedef struct
     bool    showBatteryIcon;      // Battery display true: icon, false: percentage
     uint8_t gpsSetTime      : 1,  // Use GPS to ajust RTC time
             tetraTonesOff   : 1,  // TETRA call tones off
-            tetraLipHide    : 1;  // TETRA LIP messages without position hidden
+            tetraLipHide    : 1,  // TETRA LIP messages without position hidden
+            txInhibit       : 1;  // No transmission at all
     char    M17_meta_text[53];    // M17 Meta Text to send
 }
 __attribute__((packed)) settings_t;
@@ -91,6 +92,7 @@ static const settings_t default_settings =
     0,                            // Update RTC with GPS
     0,                            // TETRA call tones on
     0,                            // TETRA LIP requests shown
+    0,                            // Transmission allowed
     "OpenRTX",                    // Default M17 meta text
 };
 

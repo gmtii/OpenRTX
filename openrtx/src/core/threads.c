@@ -82,7 +82,8 @@ void *ui_threadFunc(void *arg)
             rtx_cfg.toneEn      = state.tone_enabled;
 
             // Enable Tx if channel allows it and we are in UI main screen
-            rtx_cfg.txDisable = state.channel.rx_only || state.txDisable;
+            rtx_cfg.txDisable = state.channel.rx_only || state.txDisable
+                              || state.settings.txInhibit;
 #ifdef CONFIG_BOOT_PIN
             // The power-on code not given yet: no reception, no transmission
             if(state.boot_locked)

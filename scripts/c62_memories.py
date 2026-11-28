@@ -633,6 +633,8 @@ FIELDS = [
            hint="0 to 15, 4 = S3"),
     number("Radio", "VOX level", REC_SETTINGS, "<B", 3, 0, 255),
     _pin(),
+    choice("Radio", "TX inhibit", REC_SETTINGS, 30, 3, 1, ON_OFF,
+           hint="On: no transmission at all"),
     choice("TETRA", "Roaming", REC_SETTINGS, 17, 5, 1, ON_OFF),
     choice("TETRA", "AFC", REC_SETTINGS, 17, 7, 1, OFF_ON),
     number("TETRA", "AFC correction (Hz)", REC_AFC, "<h", 0, -32768,

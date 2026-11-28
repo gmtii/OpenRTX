@@ -179,6 +179,7 @@ enum settingsRadioItems
 #ifdef CONFIG_BOOT_PIN
     R_BOOT_PIN,
 #endif
+    R_TX_INHIBIT,
 };
 
 #ifdef CONFIG_TETRA
