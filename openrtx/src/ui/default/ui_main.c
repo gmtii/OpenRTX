@@ -2816,18 +2816,25 @@ static uint16_t _ui_richPrint(int16_t x, int16_t y, fontSize_t font,
  *
  * @return the x right after it.
  */
-static int16_t _ui_richBadge(int16_t x, int16_t y, int16_t h, fontSize_t font,
-                             const char *text, color_t color, bool filled)
+static int16_t _ui_richBadgePad(int16_t x, int16_t y, int16_t h,
+                                fontSize_t font, const char *text,
+                                color_t color, bool filled, int16_t pad)
 {
-    uint16_t w = gfx_getTextWidth(font, text) + 8;
+    uint16_t w = gfx_getTextWidth(font, text) + 2 * pad;
     gfx_drawRect((point_t){ x, y }, w, h, color, filled);
     // Centred; the larger glyphs a row higher, as they look low otherwise
     int16_t ty = y + (h - _ui_richCap(font)) / 2;
     if(font >= FONT_SIZE_8PT)
         ty -= 1;
-    _ui_richPrint(x + 4, ty, font, TEXT_ALIGN_LEFT,
+    _ui_richPrint(x + pad, ty, font, TEXT_ALIGN_LEFT,
                   filled ? rich_black : color, "%s", text);
     return x + w;
+}
+
+static int16_t _ui_richBadge(int16_t x, int16_t y, int16_t h, fontSize_t font,
+                             const char *text, color_t color, bool filled)
+{
+    return _ui_richBadgePad(x, y, h, font, text, color, filled, 4);
 }
 
 /**
@@ -3079,31 +3086,51 @@ static void _ui_richTop(ui_state_t *ui_state, bool callShown)
     {
         struct tetraStatus ts;
         tetra_getStatus(&ts);
+        /*
+         * Flags after the receiver state: groups selected (F), groups
+         * excluded (X), roaming (R, filled while it looks for a cell).
+         * Narrow badges, and the receiver state shortened until they all
+         * end before the battery.
+         */
+        struct richFlag { const char *text; color_t color; bool filled; };
+        struct richFlag flag[3];
+        int nf = 0;
+        if(tetraStatus_selectedCount() > 0)
+            flag[nf++] = (struct richFlag){ "F", rich_green, false };
+        if(tetraStatus_excludedCount() > 0)
+            flag[nf++] = (struct richFlag){ "X", rich_grey, false };
+        struct tetraRoamInfo roam;
+        tetraRoam_get(&roam);
+        if(roam.state == TETRA_ROAM_LISTENING)
+            flag[nf++] = (struct richFlag){ "R", rich_green, false };
+        else if(roam.state != TETRA_ROAM_OFF)
+            flag[nf++] = (struct richFlag){ "R", rich_orange, true };
+        int16_t flagsW = 0;
+        for(int i = 0; i < nf; i++)
+            flagsW += 2 + gfx_getTextWidth(FONT_SIZE_6PT, flag[i].text) + 4;
+        const int16_t limit = CONFIG_SCREEN_WIDTH - RICH_PAD - 16 - 3;
+
         // On the uplink: filled while a burst comes in
         if(ts.uplink)
             x = _ui_richBadge(x, 2, 12, FONT_SIZE_6PT, "UL", rich_teal,
                               ts.ulPresent);
-        else
-            x = ts.sync ? _ui_richBadge(x, 2, 12, FONT_SIZE_6PT, "SYNC",
-                                        rich_green, true)
-                        : _ui_richBadge(x, 2, 12, FONT_SIZE_6PT, "NO SYNC",
-                                        rich_red, false);
-        // Groups selected, groups excluded
-        if(tetraStatus_selectedCount() > 0)
-            x = _ui_richBadge(x + 2, 2, 12, FONT_SIZE_6PT, "F", rich_green,
-                              false);
-        if(tetraStatus_excludedCount() > 0)
-            x = _ui_richBadge(x + 2, 2, 12, FONT_SIZE_6PT, "X", rich_grey,
-                              false);
-        // Roaming: filled while it looks for a cell
-        struct tetraRoamInfo roam;
-        tetraRoam_get(&roam);
-        if(roam.state == TETRA_ROAM_LISTENING)
-            x = _ui_richBadge(x + 2, 2, 12, FONT_SIZE_6PT, "R", rich_green,
-                              false);
-        else if(roam.state != TETRA_ROAM_OFF)
-            x = _ui_richBadge(x + 2, 2, 12, FONT_SIZE_6PT, "R", rich_orange,
+        else if(ts.sync)
+            x = _ui_richBadge(x, 2, 12, FONT_SIZE_6PT, "SYNC", rich_green,
                               true);
+        else
+        {
+            static const char *const noSync[] = { "NO SYNC", "NOSYNC",
+                                                  "NO S", "NO" };
+            int k = 0;
+            while(k < 3 && x + gfx_getTextWidth(FONT_SIZE_6PT, noSync[k]) + 8
+                               + flagsW > limit)
+                k++;
+            x = _ui_richBadge(x, 2, 12, FONT_SIZE_6PT, noSync[k], rich_red,
+                              false);
+        }
+        for(int i = 0; i < nf; i++)
+            x = _ui_richBadgePad(x + 2, 2, 12, FONT_SIZE_6PT, flag[i].text,
+                                 flag[i].color, flag[i].filled, 2);
     }
     #endif
     #ifdef CONFIG_DMR_RX
