@@ -83,6 +83,14 @@ void lsf_dsp_load(const void *addr, uint32_t size)
     __HAL_SYS_CP_RUN();
 }
 
+void lsf_dsp_stop(void)
+{
+    __HAL_SYS_CP_STALL();
+    __DSB();
+    __HAL_CRM_CP_CLK_DISABLE();
+    __HAL_CRM_NPU_CLK_DISABLE();
+}
+
 int lsf_dsp_init(void)
 {
 #if !defined(CONFIG_UART_INTERRUPT_DRIVEN) && !defined(CONFIG_UART_ASYNC_API)

@@ -14,4 +14,11 @@
  */
 int lsf_dsp_init(void);
 
+/**
+ * Stop the DSP: stalled, its clocks off. A reset of the application core
+ * leaves it running otherwise, and its UART interrupts halt the next boot
+ * before lsf_dsp_init() masks them.
+ */
+void lsf_dsp_stop(void);
+
 #endif /* LSF_DSP_H */

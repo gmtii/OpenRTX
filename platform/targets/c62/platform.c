@@ -145,7 +145,11 @@ void platform_terminate()
     /*
      * C62 does not have a proper power on/off mechanism and the MCU is
      * always powered. Thus, for turn off, perform a system reset.
+     * The DSP is stopped first: the reset does not reach it, and with the
+     * power knob still on (a reset asked by the firmware) it would keep
+     * running and halt the next boot.
      */
+    lsf_dsp_stop();
     NVIC_SystemReset();
     while (1)
         ;
