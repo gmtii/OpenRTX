@@ -63,6 +63,8 @@ static SDS_BSS struct concat concats[CONCAT_SLOTS];
 static SDS_BSS uint8_t raw[RAW_BYTES]; /* Reassembled payload */
 static struct tetraSds cur;            /* Message being decoded */
 static bool stored;                    /* cur was stored */
+/* Drop LIP messages without a position (requests, triggers...) */
+static volatile bool hideLipOther;
 
 static uint32_t get(struct rd *r, int n)
 {
@@ -190,6 +192,9 @@ static void commit(void)
 {
     if (cur.kind == TETRA_SDS_KIND_E2EE)
         snprintf(cur.text, sizeof(cur.text), "end-to-end encrypted");
+    /* Not stored, so not shown nor told: as if not received */
+    if (hideLipOther && cur.kind == TETRA_SDS_KIND_LIP && !cur.pos)
+        return;
 
     pthread_mutex_lock(&sdsMutex);
     cur.tick = getTick();
@@ -301,6 +306,7 @@ static void rxLip(struct rd *r, int len)
 {
     const int end = r->p + len;
     const uint32_t type = get(r, 2);
+    uint32_t ext = 0;
 
     if (type == 0) {
         /* Short location report (6.2.1) */
@@ -314,7 +320,7 @@ static void rxLip(struct rd *r, int len)
             lipPosition(lat, lon, speed, speed > 0 ? dir : -1);
             return;
         }
-    } else if (type == 1 && get(r, 4) == 3) {
+    } else if (type == 1 && (ext = get(r, 4)) == 3) {
         /* Long location report (6.3.x): time, location shape, velocity */
         switch (get(r, 2)) {
             case 1:
@@ -359,8 +365,18 @@ static void rxLip(struct rd *r, int len)
             return;
         }
     }
-    snprintf(cur.text, sizeof(cur.text), "(%s)",
-             type == 1 ? "LIP request or other" : "no position");
+    /* PDU type extension (TS 100 392-18-1 6.2.2): what it is instead */
+    static const char *const extName[13] = {
+        NULL, "immediate report request", NULL, NULL,
+        "report acknowledgement", "basic parameters", "add/modify trigger",
+        "remove trigger", "report trigger", "report basic parameters",
+        "reporting enable/disable", "temporary control", "backlog",
+    };
+    if (type == 1 && !r->err && ext < 13 && extName[ext] != NULL)
+        snprintf(cur.text, sizeof(cur.text), "(LIP %s)", extName[ext]);
+    else
+        snprintf(cur.text, sizeof(cur.text), "(%s)",
+                 type == 1 ? "LIP request or other" : "no position");
 }
 
 /* ---- User data 4 ---- */
@@ -733,6 +749,16 @@ bool tetraSds_receive(const struct tetra_sds *s, struct tetraSds *out)
     if (stored && out != NULL)
         *out = cur;
     return stored;
+}
+
+void tetraSds_setHideLipOther(bool hide)
+{
+    hideLipOther = hide;
+}
+
+bool tetraSds_hideLipOther(void)
+{
+    return hideLipOther;
 }
 
 int tetraSds_get(struct tetraSds *out, int max)

@@ -226,6 +226,7 @@ const char *settings_tetra_items[] =
     "Late calls",
     "Encrypted",
     "Tones",
+    "LIP requests",
 };
 const uint8_t settings_tetra_num = sizeof(settings_tetra_items)
                                  / sizeof(settings_tetra_items[0]);
@@ -1718,6 +1719,15 @@ static void _ui_setTetraTones(bool on)
     vp_beep(on ? BEEP_FUNCTION_LATCH_ON : BEEP_FUNCTION_LATCH_OFF, LONG_BEEP);
 }
 
+/* LIP messages without a position dropped: kept in the settings */
+static void _ui_setTetraLipHide(bool hide)
+{
+    state.settings.tetraLipHide = hide ? 1 : 0;
+    tetraSds_setHideLipOther(hide);
+    vp_beep(hide ? BEEP_FUNCTION_LATCH_ON : BEEP_FUNCTION_LATCH_OFF,
+            LONG_BEEP);
+}
+
 static void _ui_setTetraLateCalls(bool on)
 {
     tetraStatus_setLateCalls(on);
@@ -2516,6 +2526,7 @@ void ui_init()
     ui_state = (const struct ui_state_t){ 0 };
 #ifdef CONFIG_TETRA
     tetraSpeech_setTones(!state.settings.tetraTonesOff);
+    tetraSds_setHideLipOther(state.settings.tetraLipHide);
 #endif
 #ifdef CONFIG_BOOT_PIN
     // A power-on code set: it is asked before anything else
@@ -3943,6 +3954,9 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
                         case T_TONES:
                             _ui_setTetraTones(!tetraSpeech_tones());
+                            break;
+                        case T_LIP_REQ:
+                            _ui_setTetraLipHide(!tetraSds_hideLipOther());
                             break;
                         default:
                             break;

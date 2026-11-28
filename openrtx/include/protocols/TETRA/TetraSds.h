@@ -87,6 +87,19 @@ bool tetraSds_receive(const struct tetra_sds *s, struct tetraSds *out);
 int tetraSds_get(struct tetraSds *out, int max);
 
 /**
+ * Drop the LIP messages without a position: location report requests,
+ * acknowledgements, triggers. The location reports are still stored.
+ *
+ * @param hide: true to drop them.
+ */
+void tetraSds_setHideLipOther(bool hide);
+
+/**
+ * Whether the LIP messages without a position are dropped.
+ */
+bool tetraSds_hideLipOther(void);
+
+/**
  * Name of an SDS protocol identifier (EN 300 392-2 table 29.21).
  */
 const char *tetraSds_pidName(uint8_t pid);

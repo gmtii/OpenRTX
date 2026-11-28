@@ -234,8 +234,11 @@ AFC** turns it off. Other modes get no correction.
 
 **Settings > TETRA** gathers the TETRA options, each turned on or off
 with ENTER: **Roaming** (below), **AFC** (above), **Late calls**,
-**Encrypted** and **Tones** (below). Roaming, AFC and Tones are kept
-across power cycles; Late calls and Encrypted are off (Mute) at power on.
+**Encrypted**, **Tones** (below) and **LIP requests** (`Show` or `Hide`:
+with `Hide` the LIP messages without a position, such as the location
+report requests a dispatcher sends, `0a 45 ...`, are dropped, the location
+reports still shown). Roaming, AFC, Tones and LIP requests are kept across
+power cycles; Late calls and Encrypted are off (Mute) at power on.
 In TETRA the macro menu turns four of them on or off too: **1** Roaming,
 **2** Tones, **3** Late calls, **4** Encrypted, white when on and grey when
 off.
@@ -319,7 +322,8 @@ bar, `3/9`), **0** back to the main one:
   browse them, **ESC** goes back. Status, text (simple, immediate, SDS-TL,
   with user data header), concatenated messages (UDH and SDS-TL, shown
   once complete, or after two minutes with the parts received), LIP
-  positions, delivery reports. End-to-end encrypted messages are listed
+  positions and requests (`(LIP immediate report request)`, ...), delivery
+  reports. End-to-end encrypted messages are listed
   without their contents. Decoding ported from the ESP32-P4 SDR.
 - **Groups** (3): the groups heard in clear signalling, most recent first,
   with their calls (`c`), floor grants (`t`), `enc` if the last call was

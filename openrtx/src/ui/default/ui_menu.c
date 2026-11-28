@@ -20,6 +20,7 @@
 #ifdef CONFIG_TETRA
 #include "protocols/TETRA/TetraStatus.h"
 #include "protocols/TETRA/TetraSpeech.h"
+#include "protocols/TETRA/TetraSds.h"
 #endif
 
 #ifdef PLATFORM_TTWRPLUS
@@ -1291,6 +1292,11 @@ static int _ui_getTetraValueName(char *buf, uint8_t max_len, uint8_t index)
         case T_TONES:
             on = tetraSpeech_tones();
             break;
+        case T_LIP_REQ:
+            // LIP requests and other messages without a position
+            sniprintf(buf, max_len, "%s", tetraSds_hideLipOther()
+                                              ? "Hide" : "Show");
+            return 0;
         case T_ENCRYPTED:
             // Encrypted calls: played or muted
             sniprintf(buf, max_len, "%s", tetraStatus_playEncrypted()
