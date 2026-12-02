@@ -32,6 +32,18 @@
 #define THREAD_STACK 4096
 #define STATS_MS 10000
 
+/*
+ * Garbage taken for speech. The speech CRC covers the class 2 bits only,
+ * with 8 parity bits on a full slot and 4 on a half slot: noise passes it
+ * once in 256 full slots and once in 16 half slots, as in a fade. Decoded,
+ * such a frame has random filter coefficients and gains: the synthesis
+ * filter may go unstable and whistle at full scale, its memory keeping the
+ * whistle up in the frames after. So a half slot after a slot with no good
+ * frame is taken as bad, and a frame decoded louder than any speech (its
+ * RMS above LOUD_RMS) is muted and the decoder started afresh.
+ */
+#define LOUD_RMS 13000
+
 struct frame {
     uint8_t bits[OA_FRAME_BITS];
     uint8_t bfi;
@@ -67,6 +79,7 @@ static volatile int toneAsked = -1;
 static volatile uint32_t statSlots, statEnc, statData, statUnknown,
     statFiltered, statOther, statNoise;
 static volatile uint32_t statQueued, statBad, statPlayed, statNoPath;
+static volatile uint32_t statLoud;
 static uint32_t statLastSlots;
 static long long statNext;
 
@@ -97,13 +110,15 @@ static void printStats(void)
     STATS_PRINT("TETRA speech: %lu slots (encrypted %lu, data %lu, "
                 "unknown call %lu, filtered %lu, second call %lu, "
                 "no good frame %lu), "
-                "%lu frames queued (bad %lu), %lu played, speaker busy %lu\n",
+                "%lu frames queued (bad %lu), %lu played (muted as too "
+                "loud %lu), speaker busy %lu\n",
                 (unsigned long)statSlots, (unsigned long)statEnc,
                 (unsigned long)statData, (unsigned long)statUnknown,
                 (unsigned long)statFiltered, (unsigned long)statOther,
                 (unsigned long)statNoise,
                 (unsigned long)statQueued, (unsigned long)statBad,
-                (unsigned long)statPlayed, (unsigned long)statNoPath);
+                (unsigned long)statPlayed, (unsigned long)statLoud,
+                (unsigned long)statNoPath);
 }
 
 static unsigned queued(void)
@@ -126,6 +141,17 @@ static bool pop(struct frame *f)
     }
     pthread_mutex_unlock(&queueMutex);
     return ok;
+}
+
+/**
+ * @return true if a decoded frame is louder than any speech, see LOUD_RMS.
+ */
+static bool tooLoud(const stream_sample_t *pcm)
+{
+    uint64_t sum = 0;
+    for (int i = 0; i < OA_FRAME_SAMPLES; i++)
+        sum += (uint64_t)((int32_t)pcm[i] * pcm[i]);
+    return sum > (uint64_t)LOUD_RMS * LOUD_RMS * OA_FRAME_SAMPLES;
 }
 
 /**
@@ -189,6 +215,12 @@ static void playBurst(void)
             silence = 0;
         } else if (pop(&f)) {
             oa_dec_frame(&decoder, f.bits, f.bfi, out);
+            if (tooLoud(out)) {
+                /* See LOUD_RMS */
+                memset(out, 0, OA_FRAME_SAMPLES * sizeof(*out));
+                oa_dec_init(&decoder, &oa_tables_tetra);
+                statLoud++;
+            }
             statPlayed++;
             speech = true;
             silence = 0;
@@ -233,7 +265,7 @@ void tetraSpeech_start(void)
     stopRequest = false;
     statSlots = statEnc = statData = statUnknown = statFiltered = 0;
     statOther = statNoise = 0;
-    statQueued = statBad = statPlayed = statNoPath = 0;
+    statQueued = statBad = statPlayed = statNoPath = statLoud = 0;
     statLastSlots = 0;
 
     pthread_attr_init(&attr);
@@ -311,6 +343,14 @@ static void queueTraffic(const struct tetra_traffic *t,
 
     struct tetra_speech sp;
     int good = tetra_speech_decode(&channelWs, t, &sp);
+    /* A half slot passing its 4 parity bits after a slot with no good
+     * frame: more likely noise than speech, see LOUD_RMS */
+    static bool lastGood[2];
+    if (t->half[0] != TETRA_HALF_TCH && good > 0 && !lastGood[uplink]) {
+        sp.bfi[1] = true;
+        good = 0;
+    }
+    lastGood[uplink] = (good > 0);
     /* Uplink: nothing played from a slot with no good frame */
     if (uplink && good == 0) {
         statNoise++;
