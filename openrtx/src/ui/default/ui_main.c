@@ -3897,12 +3897,9 @@ static void _ui_richTetra(void)
         uint16_t w = _ui_richPrint(x, y, FONT_SIZE_8PT, TEXT_ALIGN_LEFT,
                                    color_white, "%u-%u", ts.mcc, ts.mnc);
 
-        // Air encryption on the right, the location area only if it fits
-        // before it
-        int16_t end = CONFIG_SCREEN_WIDTH - RICH_PAD;
-        if(ts.airEncryption)
-            end -= _ui_richPrint(RICH_PAD, y + 3, FONT_SIZE_6PT,
-                                 TEXT_ALIGN_RIGHT, rich_grey, "AIE") + 4;
+        // The location area, if it fits; air encryption is told in the
+        // cell details
+        const int16_t end = CONFIG_SCREEN_WIDTH - RICH_PAD;
         if(ts.sysinfo)
         {
             char la[12];
