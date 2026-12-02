@@ -229,8 +229,26 @@ void _ui_drawMenuListValue(ui_state_t* ui_state, uint8_t selected,
                                              ui_state->edit_mode);
                 }
             }
+            // A value too long for its row (as a list of group prefixes):
+            // in the small font, the name cut to the room left
+            fontSize_t value_font = layout.menu_font;
+            const uint16_t room = CONFIG_SCREEN_WIDTH - 2 * pos.x;
+            const uint16_t gap = 4;
+            uint16_t entry_w = gfx_getTextWidth(layout.menu_font, entry_buf);
+            uint16_t value_w = gfx_getTextWidth(value_font, value_buf);
+            if(entry_w + gap + value_w > room)
+            {
+                value_font = FONT_SIZE_6PT;
+                value_w = gfx_getTextWidth(value_font, value_buf);
+            }
+            size_t entry_len = strlen(entry_buf);
+            while((entry_len > 0) && (entry_w + gap + value_w > room))
+            {
+                entry_buf[--entry_len] = '\0';
+                entry_w = gfx_getTextWidth(layout.menu_font, entry_buf);
+            }
             gfx_print(pos, layout.menu_font, TEXT_ALIGN_LEFT, text_color, entry_buf);
-            gfx_print(pos, layout.menu_font, TEXT_ALIGN_RIGHT, text_color, value_buf);
+            gfx_print(pos, value_font, TEXT_ALIGN_RIGHT, text_color, value_buf);
             pos.y += layout.menu_h;
         }
     }
