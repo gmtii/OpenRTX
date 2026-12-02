@@ -555,6 +555,8 @@ static void onCall(const struct tetra_call *c)
         status.callEncrypted = false;
         status.callUnknown = false;
         status.callFiltered = false;
+        /* Its timeslot: from its first traffic slot */
+        status.lastTrafficTn = 0;
     }
     status.call = true;
     status.callId = c->call_id;

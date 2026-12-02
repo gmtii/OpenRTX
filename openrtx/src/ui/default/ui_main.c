@@ -3069,8 +3069,8 @@ static void _ui_richCard(int16_t y, int16_t h, color_t bg, color_t accent,
         _ui_richPrint(x + 8 + tw, row + 6, FONT_SIZE_6PT, TEXT_ALIGN_LEFT,
                       rich_grey, "%s", talkerId);
 
-    // State
-    row = y + h - _ui_richCap(FONT_SIZE_8PT) - 4;
+    // State, kept apart from the talking party
+    row = y + h - _ui_richCap(FONT_SIZE_8PT) - 2;
     gfx_drawRect((point_t){ x + 4, row + 2 }, 5, 5, stateColor, true);
     uint16_t sw = _ui_richPrint(x + 12, row, FONT_SIZE_8PT, TEXT_ALIGN_LEFT,
                                 stateColor, "%s", state);
@@ -3972,14 +3972,19 @@ static void _ui_richTetra(void)
             state = "Idle";
             sc = rich_grey;
         }
-        // Followed to another carrier of the cell: say which
+        // Followed to another carrier of the cell: say which; then the
+        // timeslot of its traffic
+        size_t dl = 0;
+        detail[0] = '\0';
         if(ts.followHz != 0)
-            sniprintf(detail, sizeof(detail), "call %u c%u", ts.callId,
-                      ts.followCarrier);
+            dl = sniprintf(detail, sizeof(detail), "call %u c%u", ts.callId,
+                           ts.followCarrier);
         else if(ts.callId != 0)
-            sniprintf(detail, sizeof(detail), "call %u", ts.callId);
-        else
-            detail[0] = '\0';
+            dl = sniprintf(detail, sizeof(detail), "call %u", ts.callId);
+        if(ts.lastTrafficTn >= 1 && ts.lastTrafficTn <= 4
+           && dl < sizeof(detail))
+            sniprintf(detail + dl, sizeof(detail) - dl, "%sts%u",
+                      dl ? " " : "", ts.lastTrafficTn);
 
         static const color_t bg = { 15, 42, 46, 255 };
         _ui_richCard(31, 60, bg, rich_teal, ts.callGroup ? "G" : "I", dst,
