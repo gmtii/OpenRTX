@@ -340,11 +340,11 @@ anywhere on a memory, a number goes straight to another (shown on the top
 bar, `3/9`), **0** back to the main one:
 
 - **Main**: the cell, the call, the last SDS text or status on line 1.
-- **Diagnostics** (1): sync, phase error (10-20 % is a clean signal, 58 % is
-  noise), carrier offset, lost sample blocks (`o`) and resyncs (`r`), the
-  cell, the last call signalled (usage marker, timeslots) and the last
-  traffic slot, the traffic not played and why (unknown call, encrypted,
-  data), and the speech frames queued, bad and played. No PC needed.
+- **Cell** (1): network, colour code, location area, downlink and uplink,
+  carrier, band, offset and duplex, services, air encryption, load,
+  system code and sharing, hyperframe and CCK, and the network date and
+  time. **ENTER** listens to the cell's uplink (below), and again goes
+  back to the downlink; the uplink frequency is green meanwhile.
 - **SDS** (2): the last 10 short data messages, newest first; **UP** / **DOWN**
   browse them, **ESC** goes back. Status, text (simple, immediate, SDS-TL,
   with user data header), concatenated messages (UDH and SDS-TL, shown
@@ -379,11 +379,11 @@ bar, `3/9`), **0** back to the main one:
   with their called party (`G` group, `I` individual), last talker and
   age, `now` while active; under the list, the picked call's state,
   length, encryption and talkers.
-- **Cell** (6): network, colour code, location area, downlink and uplink,
-  carrier, band, offset and duplex, services, air encryption, load,
-  system code and sharing, hyperframe and CCK, and the network date and
-  time. **ENTER** listens to the cell's uplink (below), and again goes
-  back to the downlink; the uplink frequency is green meanwhile.
+- **Diagnostics** (6): sync, phase error (10-20 % is a clean signal, 58 % is
+  noise), carrier offset, lost sample blocks (`o`) and resyncs (`r`), the
+  cell, the last call signalled (usage marker, timeslots) and the last
+  traffic slot, the traffic not played and why (unknown call, encrypted,
+  data), and the speech frames queued, bad and played. No PC needed.
 - **Neighbours** (7): the cells the serving one announces, by frequency,
   with their load (`lo`, `med`, `hi`), `S` if synchronised, and their
   network or location area when not the serving cell's. **#** scans them

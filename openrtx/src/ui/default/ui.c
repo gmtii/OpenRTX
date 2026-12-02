@@ -1864,8 +1864,8 @@ static bool _ui_fsm_tetraPages(kbd_msg_t msg, bool *sync_rtx)
 
     if(msg.keys & KEY_STAR)
     {
-        // Next TETRA page: main, diagnostics, SDS, groups, radios, calls,
-        // cell, neighbours, symbols, map
+        // Next TETRA page: main, cell, SDS, groups, radios, calls,
+        // diagnostics, neighbours, symbols, map
         ui_state.tetra_page = (ui_state.tetra_page + 1) % TETRA_PAGE_NUM;
         ui_state.tetra_sds_sel = 0;
         return true;
