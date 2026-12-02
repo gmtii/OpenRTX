@@ -49,6 +49,13 @@
 #define QTH_SIZE 8
 #define QTH_ADDR (0x6000 + QTH_SIZE)
 #endif
+#ifdef CONFIG_TETRA
+/* Filter, then priority; the address stays that of the first, filter only,
+ * record of 16 bytes */
+#define TFILT_PART 16
+#define TFILT_SIZE (2 * TFILT_PART)
+#define TFILT_ADDR (0x7000 + TFILT_PART)
+#endif
 
 /*
  * The flash takes writes in whole blocks of WRITE_BLOCK bytes: records are
@@ -485,6 +492,61 @@ int nvm_writeQthGrid(const char *grid)
         qthKnown = true;
     }
     printk("NVM: saved the locator \"%s\" (%d)\n", rec, ret);
+    return ret;
+}
+#endif
+
+#ifdef CONFIG_TETRA
+/* The group filter, then the group priority; a record of the filter only,
+ * as first stored, reads with no priority */
+static char tfiltStored[TFILT_SIZE];
+static bool tfiltKnown;
+
+/* Digits and spaces only, terminated */
+static bool tfiltValid(char *text)
+{
+    text[TFILT_PART - 1] = '\0';
+    for (size_t i = 0; text[i] != '\0'; i++) {
+        if ((text[i] < '0' || text[i] > '9') && text[i] != ' ')
+            return false;
+    }
+    return true;
+}
+
+int nvm_readTetraFilter(char *filter, char *prio)
+{
+    if (!ready)
+        return -1;
+
+    char rec[TFILT_SIZE] = { 0 };
+    if (nvm_read(1, 0, TFILT_ADDR, rec, sizeof(rec)) < 0)
+        return -1;
+    memcpy(tfiltStored, rec, TFILT_SIZE);
+    tfiltKnown = true;
+    if (!tfiltValid(rec) || !tfiltValid(rec + TFILT_PART))
+        return -1;
+    memcpy(filter, rec, TFILT_PART);
+    memcpy(prio, rec + TFILT_PART, TFILT_PART);
+    return 0;
+}
+
+int nvm_writeTetraFilter(const char *filter, const char *prio)
+{
+    if (!ready)
+        return -1;
+
+    char rec[TFILT_SIZE] = { 0 };
+    strncpy(rec, filter, TFILT_PART - 1);
+    strncpy(rec + TFILT_PART, prio, TFILT_PART - 1);
+    if (tfiltKnown && memcmp(rec, tfiltStored, TFILT_SIZE) == 0)
+        return 0;
+    int ret = nvm_write(1, 0, TFILT_ADDR, rec, sizeof(rec));
+    if (ret == 0) {
+        memcpy(tfiltStored, rec, TFILT_SIZE);
+        tfiltKnown = true;
+    }
+    printk("NVM: saved the TETRA group filter \"%s\", priority \"%s\" "
+           "(%d)\n", rec, rec + TFILT_PART, ret);
     return ret;
 }
 #endif

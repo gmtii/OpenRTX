@@ -231,6 +231,8 @@ const char *settings_tetra_items[] =
     "Encrypted",
     "Tones",
     "LIP requests",
+    "Group filter",
+    "Group priority",
 };
 const uint8_t settings_tetra_num = sizeof(settings_tetra_items)
                                  / sizeof(settings_tetra_items[0]);
@@ -1771,6 +1773,19 @@ static void _ui_setTetraTones(bool on)
     vp_beep(on ? BEEP_FUNCTION_LATCH_ON : BEEP_FUNCTION_LATCH_OFF, LONG_BEEP);
 }
 
+/**
+ * The group filter being typed in Settings > TETRA, for the value column:
+ * NULL when it is not being edited.
+ */
+const char *_ui_tetraFilterEdit(void)
+{
+    if((state.ui_screen != SETTINGS_TETRA) || !ui_state.edit_mode
+       || ((ui_state.menu_selected != T_GROUP_FILTER)
+           && (ui_state.menu_selected != T_GROUP_PRIO)))
+        return NULL;
+    return ui_state.tetra_filter_buf;
+}
+
 /* LIP messages without a position dropped: kept in the settings */
 static void _ui_setTetraLipHide(bool hide)
 {
@@ -2579,6 +2594,8 @@ void ui_init()
 #ifdef CONFIG_TETRA
     tetraSpeech_setTones(!state.settings.tetraTonesOff);
     tetraSds_setHideLipOther(state.settings.tetraLipHide);
+    tetraStatus_setGroupFilter(state.tetra_filter);
+    tetraStatus_setGroupPriority(state.tetra_prio);
 #endif
 #ifdef CONFIG_BOOT_PIN
     // A power-on code set: it is asked before anything else
@@ -4130,7 +4147,60 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_TETRA
             // TETRA Settings: ENTER turns the option picked on or off
             case SETTINGS_TETRA:
-                if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
+                // Group filter or priority being typed: digits, * between
+                // prefixes, UP or DOWN deletes the last character, ENTER
+                // keeps it (none if empty), ESC leaves it as it was
+                if(ui_state.edit_mode
+                   && ((ui_state.menu_selected == T_GROUP_FILTER)
+                       || (ui_state.menu_selected == T_GROUP_PRIO)))
+                {
+                    char *b = ui_state.tetra_filter_buf;
+                    size_t len = strlen(b);
+                    if(msg.keys & KEY_ENTER)
+                    {
+                        char *kept = state.tetra_filter;
+                        if(ui_state.menu_selected == T_GROUP_PRIO)
+                        {
+                            tetraStatus_setGroupPriority(b);
+                            tetraStatus_groupPriority(state.tetra_prio);
+                            kept = state.tetra_prio;
+                        }
+                        else
+                        {
+                            tetraStatus_setGroupFilter(b);
+                            tetraStatus_groupFilter(state.tetra_filter);
+                        }
+                        ui_state.edit_mode = false;
+                        vp_beep(kept[0] ? BEEP_FUNCTION_LATCH_ON
+                                        : BEEP_FUNCTION_LATCH_OFF,
+                                LONG_BEEP);
+                    }
+                    else if(msg.keys & KEY_ESC)
+                        ui_state.edit_mode = false;
+                    else if(msg.keys & (KEY_UP | KEY_DOWN))
+                    {
+                        if(len > 0)
+                            b[len - 1] = '\0';
+                    }
+                    else if(msg.keys & KEY_STAR)
+                    {
+                        if(len > 0 && b[len - 1] != ' '
+                           && len < sizeof(ui_state.tetra_filter_buf) - 1)
+                        {
+                            b[len] = ' ';
+                            b[len + 1] = '\0';
+                        }
+                    }
+                    else if(input_isNumberPressed(msg) && !msg.long_press)
+                    {
+                        if(len < sizeof(ui_state.tetra_filter_buf) - 1)
+                        {
+                            b[len] = (char)('0' + input_getPressedNumber(msg));
+                            b[len + 1] = '\0';
+                        }
+                    }
+                }
+                else if(msg.keys & KEY_UP || msg.keys & KNOB_LEFT)
                     _ui_menuUp(settings_tetra_num);
                 else if(msg.keys & KEY_DOWN || msg.keys & KNOB_RIGHT)
                     _ui_menuDown(settings_tetra_num);
@@ -4158,6 +4228,16 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
                         case T_LIP_REQ:
                             _ui_setTetraLipHide(!tetraSds_hideLipOther());
+                            break;
+                        case T_GROUP_FILTER:
+                            // Typed from the filter as it is
+                            tetraStatus_groupFilter(ui_state.tetra_filter_buf);
+                            ui_state.edit_mode = true;
+                            break;
+                        case T_GROUP_PRIO:
+                            tetraStatus_groupPriority(
+                                ui_state.tetra_filter_buf);
+                            ui_state.edit_mode = true;
                             break;
                         default:
                             break;

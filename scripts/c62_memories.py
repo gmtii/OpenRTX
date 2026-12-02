@@ -379,6 +379,9 @@ REC_DMR = 0x3000 + DMR_SIZE
 REC_AFC = 0x4000 + 2
 REC_PIN = 0x5000 + 4
 REC_QTH = 0x6000 + 8
+# Group filter then group priority, 16 bytes each; a record of 16 bytes,
+# as first stored, has the filter only
+REC_TFILT = 0x7000 + 16
 RECORD_NAMES = {
     REC_VFO: "VFO",
     REC_SETTINGS: "Settings",
@@ -386,6 +389,7 @@ RECORD_NAMES = {
     REC_AFC: "TETRA frequency correction",
     REC_PIN: "Power-on code",
     REC_QTH: "Locator",
+    REC_TFILT: "TETRA group filter and priority",
 }
 PIN_OFF = 0xFFFF
 PIN_WIPE = 1234  # Typed at power on, it erases everything stored
@@ -416,6 +420,8 @@ def default_record(addr):
         return bytearray(padded(2))
     if addr == REC_QTH:
         return bytearray(8)
+    if addr == REC_TFILT:
+        return bytearray(32)
     if addr == REC_PIN:
         raw = bytearray(padded(4))
         struct.pack_into("<HH", raw, 0, PIN_OFF, (~PIN_OFF) & 0xFFFF)
@@ -640,6 +646,22 @@ def _locator():
                  hint="Not stored: the build's C62_QTH_GRID")
 
 
+def _group_prefixes(label, off, hint):
+    get, put, _ = _text(off, 16, label)
+
+    def parse(text):
+        parts = text.replace(",", " ").split()
+        if not all(p.isdigit() for p in parts):
+            raise ValueError("%s: group number prefixes, apart by spaces"
+                             % label)
+        out = " ".join(parts[:6])
+        if len(out) > 15:
+            raise ValueError("%s: 15 characters at most" % label)
+        return out
+
+    return Field("TETRA", label, REC_TFILT, get, put, parse=parse, hint=hint)
+
+
 TIMERS = ["OFF", "5 s", "10 s", "15 s", "20 s", "25 s", "30 s", "1 min",
           "2 min", "3 min", "4 min", "5 min", "15 min", "30 min", "45 min",
           "1 hour"]
@@ -671,6 +693,9 @@ FIELDS = [
     choice("TETRA", "Tones", REC_SETTINGS, 30, 1, 1, OFF_ON),
     choice("TETRA", "LIP requests", REC_SETTINGS, 30, 2, 1,
            ["Show", "Hide"]),
+    _group_prefixes("Group filter", 0, "Prefixes, as 10 560; empty: off"),
+    _group_prefixes("Group priority", 16,
+                    "Prefixes, highest first, as 100 101; empty: off"),
     text("M17", "Callsign", REC_SETTINGS, 6, 10),
     text("M17", "Destination", REC_SETTINGS, 19, 10,
          hint="Empty: broadcast"),

@@ -1338,6 +1338,34 @@ static int _ui_getTetraValueName(char *buf, uint8_t max_len, uint8_t index)
         case T_TONES:
             on = tetraSpeech_tones();
             break;
+        case T_GROUP_FILTER:
+        {
+            // The prefixes, the ones being typed with a cursor
+            extern const char *_ui_tetraFilterEdit(void);
+            const char *typed = _ui_tetraFilterEdit();
+            char f[TETRA_FILTER_LEN];
+            if(typed != NULL)
+                sniprintf(buf, max_len, "%s_", typed);
+            else if(tetraStatus_groupFilter(f) > 0)
+                sniprintf(buf, max_len, "%s", f);
+            else
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            return 0;
+        }
+        case T_GROUP_PRIO:
+        {
+            // The prefixes, highest priority first
+            extern const char *_ui_tetraFilterEdit(void);
+            const char *typed = _ui_tetraFilterEdit();
+            char f[TETRA_FILTER_LEN];
+            if(typed != NULL)
+                sniprintf(buf, max_len, "%s_", typed);
+            else if(tetraStatus_groupPriority(f) > 0)
+                sniprintf(buf, max_len, "%s", f);
+            else
+                sniprintf(buf, max_len, "%s", currentLanguage->off);
+            return 0;
+        }
         case T_LIP_REQ:
             // LIP requests and other messages without a position
             sniprintf(buf, max_len, "%s", tetraSds_hideLipOther()

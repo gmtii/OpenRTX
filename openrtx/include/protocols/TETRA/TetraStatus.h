@@ -266,6 +266,61 @@ int tetraStatus_excludedCount(void);
  */
 int tetraStatus_excludedList(uint32_t *out);
 
+/* Group filter: its text, and the prefixes it holds */
+#define TETRA_FILTER_LEN 16
+#define TETRA_FILTER_MAX 6
+
+/**
+ * Set the group filter: the groups whose number starts with one of its
+ * prefixes have their calls shown but neither played nor followed to
+ * another carrier, as the excluded ones. "10" takes 10, 100 to 109, 1000
+ * to 1099 and so on. A group selected is played all the same.
+ *
+ * @param text: the prefixes, digits, apart by spaces or commas; empty for
+ * no filter. Up to TETRA_FILTER_MAX prefixes are taken.
+ */
+void tetraStatus_setGroupFilter(const char *text);
+
+/**
+ * The group filter as set, prefixes apart by a space.
+ *
+ * @param out: destination, TETRA_FILTER_LEN characters.
+ * @return number of prefixes, 0 for no filter.
+ */
+int tetraStatus_groupFilter(char *out);
+
+/**
+ * @return true if the group is left out by the group filter (and is not
+ * selected).
+ */
+bool tetraStatus_filtered(uint32_t gssi);
+
+/**
+ * Set the group priority: of two clear calls at once, the one to a group
+ * whose number starts with an earlier prefix is played, taking over from
+ * the other one at once; a call to a group of no prefix, or to a radio,
+ * comes last. Calls of the same priority: the first one heard is played.
+ * "100 101" puts 100xyz first, 101xyz next, then the other calls.
+ *
+ * @param text: the prefixes, highest priority first, digits apart by
+ * spaces or commas; empty for none. Up to TETRA_FILTER_MAX are taken.
+ */
+void tetraStatus_setGroupPriority(const char *text);
+
+/**
+ * The group priority as set, prefixes apart by a space.
+ *
+ * @param out: destination, TETRA_FILTER_LEN characters.
+ * @return number of prefixes, 0 for none.
+ */
+int tetraStatus_groupPriority(char *out);
+
+/**
+ * @return the priority of a group: 1 for the first prefix of the group
+ * priority, 2 for the second and so on; 0 if it starts with none.
+ */
+int tetraStatus_priority(uint32_t gssi);
+
 #ifdef __cplusplus
 }
 #endif

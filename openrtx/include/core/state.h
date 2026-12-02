@@ -57,6 +57,10 @@ typedef struct {
 #ifdef CONFIG_QTH_GRID
     char qth_grid[8]; // Own Maidenhead locator, 4 or 6 characters, or ""
 #endif
+#ifdef CONFIG_TETRA
+    char tetra_filter[16]; // TETRA group filter: prefixes, "" for none
+    char tetra_prio[16];   // TETRA group priority: prefixes, "" for none
+#endif
     gps_t gps_data;
     bool gps_set_time;
     bool gpsDetected;

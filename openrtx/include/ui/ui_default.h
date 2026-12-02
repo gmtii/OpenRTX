@@ -196,6 +196,8 @@ enum settingsTetraItems
     T_ENCRYPTED,
     T_TONES,
     T_LIP_REQ,
+    T_GROUP_FILTER,
+    T_GROUP_PRIO,
 };
 #endif
 
@@ -349,6 +351,9 @@ typedef struct ui_state_t
     bool tetra_hash_held;
     // Cells tuned by roaming that the VFO followed
     uint32_t tetra_roam_seen;
+    // Settings > TETRA > Group filter or Group priority: the prefixes
+    // being typed
+    char tetra_filter_buf[16];
 #ifdef CONFIG_BOOT_PIN
     // Power-on code: digits typed (asked, or set in Settings > Radio), the
     // wrong codes in a row, the end of the wait after three, and whether

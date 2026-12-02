@@ -284,6 +284,28 @@ int nvm_readQthGrid(char *grid);
 int nvm_writeQthGrid(const char *grid);
 #endif
 
+#ifdef CONFIG_TETRA
+/**
+ * Read the TETRA group filter and group priority
+ * (tetraStatus_setGroupFilter(), tetraStatus_setGroupPriority()), kept
+ * apart from the settings so that their layout stays.
+ *
+ * @param filter: 16 characters: the prefixes, "" for none.
+ * @param prio: 16 characters: the prefixes, "" for none.
+ * @return 0 on success, -1 if none is stored.
+ */
+int nvm_readTetraFilter(char *filter, char *prio);
+
+/**
+ * Write the TETRA group filter and group priority, if they changed.
+ *
+ * @param filter: 16 characters: the prefixes, "" for none.
+ * @param prio: 16 characters: the prefixes, "" for none.
+ * @return 0 on success, -1 on failure.
+ */
+int nvm_writeTetraFilter(const char *filter, const char *prio);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

@@ -38,11 +38,13 @@ static long long lastVoice;       /* Tick of the last traffic slot */
  * between them. The first one heard holds its timeslot until it is
  * released, or has been silent for LOCK_RELEASE_MS (longer than the pause
  * between two overs); the other one's slots are skipped and its
- * signalling leaves the call card alone.
+ * signalling leaves the call card alone. A call of a higher group priority
+ * (tetraStatus_setGroupPriority()) takes the timeslot over at once.
  */
 #define LOCK_RELEASE_MS 4000
 #define OTHER_SHOWN_MS 2000
 static uint8_t lockTn;      /* Timeslot played, 0 none */
+static uint8_t lockRank;    /* Its call's priority, see prioRank() */
 static long long lockLast;  /* Tick of its last speech slot */
 static long long lastOther; /* Tick of the last slot of a second call */
 
@@ -107,6 +109,7 @@ struct knownCall {
     bool encrypted;
     bool data;
     uint32_t dst;   /* Called group or radio, 0 if unknown */
+    bool group;     /* dst is a group */
     long long last; /* Tick of the last signalling */
 };
 
@@ -117,6 +120,45 @@ static int nSelected;
 /* Groups whose calls are never played; under statusMutex */
 static uint32_t excluded[TETRA_EXCLUDED_MAX];
 static int nExcluded;
+
+/* Prefixes of group numbers, as text; under statusMutex */
+struct prefixList {
+    char p[TETRA_FILTER_MAX][TETRA_FILTER_LEN];
+    int n;
+};
+
+/* Group filter: the groups it takes are left out */
+static struct prefixList filter;
+/* Group priority: in a list of concurrent calls, the first prefix first */
+static struct prefixList prio;
+
+/* Under statusMutex: the first prefix of a list a group's number starts
+ * with, -1 if none */
+static int prefixFind(const struct prefixList *l, uint32_t gssi)
+{
+    if (l->n == 0 || gssi == 0)
+        return -1;
+    char num[12];
+    snprintf(num, sizeof(num), "%lu", (unsigned long)gssi);
+    for (int i = 0; i < l->n; i++) {
+        if (strncmp(num, l->p[i], strlen(l->p[i])) == 0)
+            return i;
+    }
+    return -1;
+}
+
+static bool prefixMatch(uint32_t gssi)
+{
+    return prefixFind(&filter, gssi) >= 0;
+}
+
+/* Under statusMutex: the priority of a call to a group, 0 the highest;
+ * TETRA_FILTER_MAX, the lowest, for any other call */
+static uint8_t prioRank(uint32_t gssi)
+{
+    int i = prefixFind(&prio, gssi);
+    return (i < 0) ? TETRA_FILTER_MAX : (uint8_t)i;
+}
 
 /* Under statusMutex */
 static int findIn(const uint32_t *set, int n, uint32_t gssi)
@@ -146,13 +188,24 @@ static void removeFrom(uint32_t *set, int *n, uint32_t gssi)
         set[i] = set[--*n];
 }
 
+/* Under statusMutex: whether a group is left out by the exclusions or the
+ * group filter; a group selected never is by the filter */
+static bool groupOut(uint32_t gssi)
+{
+    if (gssi == 0)
+        return false;
+    if (findExcluded(gssi) >= 0)
+        return true;
+    return findSelected(gssi) < 0 && prefixMatch(gssi);
+}
+
 /* Under statusMutex: whether a clear call to a group or unit is left out,
- * by the groups selected or the exclusions */
+ * by the groups selected, the exclusions or the group filter */
 static bool leftOut(uint32_t dst, bool group)
 {
     if (nSelected > 0 && (!group || findSelected(dst) < 0))
         return true;
-    return group && findExcluded(dst) >= 0;
+    return group && groupOut(dst);
 }
 
 static struct knownCall calls[MAX_CALLS]; /* Under statusMutex */
@@ -201,6 +254,7 @@ static struct {
     uint16_t carrier;
     uint16_t callId;
     uint8_t usageMarker;
+    uint8_t rank;          /* Its priority, see prioRank() */
     int32_t offsetHz;      /* From the main carrier */
     long long lastTraffic; /* May be in the future, see followCall() */
 } follow;
@@ -266,8 +320,10 @@ static void trackCall(const struct tetra_call *c)
         || c->encrypted)
         k->cipherKnown = true;
     k->data = (c->circuit_type != 0);
-    if (c->dst_ssi != 0)
+    if (c->dst_ssi != 0) {
         k->dst = c->dst_ssi;
+        k->group = c->group;
+    }
     k->last = getTick();
 
     status.lastCallId = k->id;
@@ -306,6 +362,8 @@ static enum tetraTrafficCall callKind(const struct knownCall *k)
 
 /**
  * Tell which known call a traffic slot belongs to.
+ *
+ * @param dst: the group it calls, 0 for a call to a radio or unknown.
  */
 static enum tetraTrafficCall matchTraffic(const struct tetra_traffic *t,
                                           uint32_t *dst)
@@ -331,7 +389,7 @@ static enum tetraTrafficCall matchTraffic(const struct tetra_traffic *t,
              * traffic does */
             if (k->learned)
                 k->last = now;
-            *dst = k->dst;
+            *dst = k->group ? k->dst : 0;
             return callKind(k);
         }
     }
@@ -341,7 +399,7 @@ static enum tetraTrafficCall matchTraffic(const struct tetra_traffic *t,
     if (t->call_id != 0) {
         for (int i = 0; i < MAX_CALLS; i++) {
             if (calls[i].used && calls[i].id == t->call_id) {
-                *dst = calls[i].dst;
+                *dst = calls[i].group ? calls[i].dst : 0;
                 return callKind(&calls[i]);
             }
         }
@@ -435,8 +493,10 @@ static void followCall(const struct tetra_call *c)
             stopFollow("call released");
         return;
     }
-    if (follow.active || c->carrier == 0xffff || c->encrypted
-        || c->circuit_type != 0)
+    /* A call followed gives way to one of a higher priority only */
+    const uint8_t rank = prioRank(c->group ? c->dst_ssi : 0);
+    if ((follow.active && (c->call_id == follow.callId || rank >= follow.rank))
+        || c->carrier == 0xffff || c->encrypted || c->circuit_type != 0)
         return;
     /* Only a call known to be clear, unless encrypted ones are played */
     if (!playEncrypted) {
@@ -446,8 +506,9 @@ static void followCall(const struct tetra_call *c)
                 return;
         }
     }
-    /* Another call is being played here: stay with it (see lockTn) */
-    if (lockHeld(getTick()))
+    /* Another call is being played here: stay with it (see lockTn),
+     * unless this one has a higher priority */
+    if (lockHeld(getTick()) && rank >= lockRank)
         return;
     /* With groups selected, only their calls; never an excluded
      * group's */
@@ -456,10 +517,23 @@ static void followCall(const struct tetra_call *c)
 
     struct tetraCellInfo cell;
     tetraCell_get(&cell);
-    if (!cell.sysinfo || c->carrier == cell.carrier)
+    if (!cell.sysinfo)
         return;
+    /* On the main carrier: back there, if a call of a lower priority is
+     * followed */
+    if (c->carrier == cell.carrier) {
+        if (follow.active)
+            stopFollow("a call of a higher priority");
+        return;
+    }
 
+    if (follow.active)
+        CALL_PRINT("TETRA call %u gives way to call %u, priority %u\n",
+                   follow.callId, c->call_id, rank + 1);
+    /* The timeslot played here, if any, was another call's */
+    lockTn = 0;
     follow.active = true;
+    follow.rank = rank;
     follow.carrier = c->carrier;
     follow.callId = c->call_id;
     follow.usageMarker = c->usage_marker;
@@ -654,8 +728,10 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
     enum tetraTrafficCall call = TETRA_TRAFFIC_UNKNOWN;
     /* What a call played as clear was, if encrypted or not known */
     enum tetraTrafficCall playedEnc = TETRA_TRAFFIC_CLEAR;
+    /* The call played now is another one, of a higher priority */
+    bool preempted = false;
+    uint32_t dst = 0;
     if (ev->type == TETRA_EV_TRAFFIC) {
-        uint32_t dst;
         pthread_mutex_lock(&statusMutex);
         call = matchTraffic(&ev->u.traffic, &dst);
         /* No known call: its speech tells whether it is clear. Decoded
@@ -674,21 +750,30 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
             playedEnc = call;
             call = TETRA_TRAFFIC_CLEAR;
         }
-        /* Groups selected: only their calls are played; an excluded
-         * group's never are */
+        /* Groups selected: only their calls are played; an excluded or
+         * filtered group's never are */
         if (call == TETRA_TRAFFIC_CLEAR
-            && ((nSelected > 0 && findSelected(dst) < 0)
-                || (dst != 0 && findExcluded(dst) >= 0)))
+            && ((nSelected > 0 && findSelected(dst) < 0) || groupOut(dst)))
             call = TETRA_TRAFFIC_FILTERED;
-        /* One clear call at a time, see lockTn */
+        /* One clear call at a time, see lockTn; one of a higher priority
+         * takes over */
         if (call == TETRA_TRAFFIC_CLEAR) {
             long long now = getTick();
             uint8_t tn = ev->u.traffic.time.tn;
+            uint8_t rank = prioRank(dst);
             if (!lockHeld(now) || tn == lockTn) {
                 if (lockTn != tn)
                     CALL_PRINT("TETRA: playing timeslot %u\n", tn);
                 lockTn = tn;
                 lockLast = now;
+                lockRank = rank;
+            } else if (rank < lockRank) {
+                CALL_PRINT("TETRA: timeslot %u, priority %u, takes over "
+                           "timeslot %u\n", tn, rank + 1, lockTn);
+                lockTn = tn;
+                lockLast = now;
+                lockRank = rank;
+                preempted = true;
             } else {
                 call = TETRA_TRAFFIC_OTHER;
             }
@@ -734,6 +819,14 @@ void tetraStatus_onEvent(void *user, const struct tetra_event *ev)
                 /* The second call: noted, the card stays on the first */
                 lastOther = getTick();
                 break;
+            }
+            /* The call card goes to the call taking over */
+            if (preempted) {
+                status.call = false;
+                status.talker = 0;
+                status.callDst = dst;
+                status.callGroup = (dst != 0);
+                status.callEncrypted = false;
             }
             if (t->talker_ssi != 0)
                 status.talker = t->talker_ssi;
@@ -941,6 +1034,90 @@ int tetraStatus_excludedList(uint32_t *out)
     memcpy(out, excluded, (size_t)n * sizeof(*out));
     pthread_mutex_unlock(&statusMutex);
     return n;
+}
+
+/* Under statusMutex: digit runs apart by anything else */
+static void prefixParse(struct prefixList *l, const char *text)
+{
+    l->n = 0;
+    const char *p = text;
+    while (*p != '\0' && l->n < TETRA_FILTER_MAX) {
+        while (*p == ' ' || *p == ',')
+            p++;
+        size_t n = 0;
+        while (p[n] >= '0' && p[n] <= '9')
+            n++;
+        if (n > 0 && n < TETRA_FILTER_LEN) {
+            memcpy(l->p[l->n], p, n);
+            l->p[l->n][n] = '\0';
+            l->n++;
+        }
+        p += n;
+        /* Anything else is skipped */
+        if (n == 0 && *p != '\0')
+            p++;
+    }
+}
+
+/* Under statusMutex: the prefixes apart by a space */
+static int prefixText(const struct prefixList *l, char *out)
+{
+    size_t len = 0;
+    out[0] = '\0';
+    for (int i = 0; i < l->n; i++) {
+        int w = snprintf(out + len, TETRA_FILTER_LEN - len, "%s%s",
+                         i ? " " : "", l->p[i]);
+        if (w < 0 || (size_t)w >= TETRA_FILTER_LEN - len)
+            break;
+        len += (size_t)w;
+    }
+    return l->n;
+}
+
+void tetraStatus_setGroupFilter(const char *text)
+{
+    pthread_mutex_lock(&statusMutex);
+    prefixParse(&filter, text);
+    pthread_mutex_unlock(&statusMutex);
+}
+
+int tetraStatus_groupFilter(char *out)
+{
+    pthread_mutex_lock(&statusMutex);
+    int n = prefixText(&filter, out);
+    pthread_mutex_unlock(&statusMutex);
+    return n;
+}
+
+void tetraStatus_setGroupPriority(const char *text)
+{
+    pthread_mutex_lock(&statusMutex);
+    prefixParse(&prio, text);
+    pthread_mutex_unlock(&statusMutex);
+}
+
+int tetraStatus_groupPriority(char *out)
+{
+    pthread_mutex_lock(&statusMutex);
+    int n = prefixText(&prio, out);
+    pthread_mutex_unlock(&statusMutex);
+    return n;
+}
+
+int tetraStatus_priority(uint32_t gssi)
+{
+    pthread_mutex_lock(&statusMutex);
+    int i = prefixFind(&prio, gssi);
+    pthread_mutex_unlock(&statusMutex);
+    return i + 1;
+}
+
+bool tetraStatus_filtered(uint32_t gssi)
+{
+    pthread_mutex_lock(&statusMutex);
+    bool f = (gssi != 0) && findSelected(gssi) < 0 && prefixMatch(gssi);
+    pthread_mutex_unlock(&statusMutex);
+    return f;
 }
 
 void tetraStatus_setLateCalls(bool on)

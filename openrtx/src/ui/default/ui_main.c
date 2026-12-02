@@ -1573,9 +1573,16 @@ static const char *const radioActivity[] = { "call", "talk", "SDS", "reg" };
 static int _ui_groupRow(int i, char *l, char *m, char *r, size_t len)
 {
     const struct tetraGroup *g = &heardGroups[i];
-    // An excluded group: X in place of G, in grey
+    // An excluded group: X in place of G, in grey; x if the group filter
+    // leaves it out; its priority, 1 the highest, after the G if it has one
     const bool ex = tetraStatus_excluded(g->gssi);
-    sniprintf(l, len, "%s %lu", ex ? "X" : "G", (unsigned long)g->gssi);
+    const bool flt = !ex && tetraStatus_filtered(g->gssi);
+    const int prio = tetraStatus_priority(g->gssi);
+    if(ex || flt || prio == 0)
+        sniprintf(l, len, "%s %lu", ex ? "X" : (flt ? "x" : "G"),
+                  (unsigned long)g->gssi);
+    else
+        sniprintf(l, len, "G%d %lu", prio, (unsigned long)g->gssi);
     sniprintf(m, len, "%uc %ut%s", g->calls, g->tx, g->encrypted ? " enc" : "");
     // Selected or excluded, but no longer among the groups heard
     if(g->last == 0)
@@ -1584,7 +1591,7 @@ static int _ui_groupRow(int i, char *l, char *m, char *r, size_t len)
         _ui_ago(r, 8, g->last);
     if(tetraStatus_selected(g->gssi))
         return HEARD_MARKED;
-    return ex ? HEARD_MUTED : HEARD_PLAIN;
+    return (ex || flt) ? HEARD_MUTED : HEARD_PLAIN;
 }
 
 /**
@@ -1629,8 +1636,9 @@ static int _ui_callRow(int i, char *l, char *m, char *r, size_t len)
         _ui_ago(r, 8, c->last);
     if(c->group && tetraStatus_selected(c->dst))
         return HEARD_MARKED;
-    return (c->group && tetraStatus_excluded(c->dst)) ? HEARD_MUTED
-                                                      : HEARD_PLAIN;
+    return (c->group && (tetraStatus_excluded(c->dst)
+                         || tetraStatus_filtered(c->dst))) ? HEARD_MUTED
+                                                           : HEARD_PLAIN;
 }
 
 /**
@@ -3106,7 +3114,8 @@ static void _ui_richTop(ui_state_t *ui_state, bool callShown)
         tetra_getStatus(&ts);
         /*
          * Flags after the receiver state: groups selected (F), groups
-         * excluded (X), roaming (R, filled while it looks for a cell).
+         * excluded or a group filter set (X), roaming (R, filled while it
+         * looks for a cell).
          * Narrow badges, and the receiver state shortened until they all
          * end before the battery.
          */
@@ -3115,7 +3124,8 @@ static void _ui_richTop(ui_state_t *ui_state, bool callShown)
         int nf = 0;
         if(tetraStatus_selectedCount() > 0)
             flag[nf++] = (struct richFlag){ "F", rich_green, false };
-        if(tetraStatus_excludedCount() > 0)
+        char flt[TETRA_FILTER_LEN];
+        if(tetraStatus_excludedCount() > 0 || tetraStatus_groupFilter(flt) > 0)
             flag[nf++] = (struct richFlag){ "X", rich_grey, false };
         struct tetraRoamInfo roam;
         tetraRoam_get(&roam);

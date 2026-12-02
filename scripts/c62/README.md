@@ -239,6 +239,33 @@ with `Hide` the LIP messages without a position, such as the location
 report requests a dispatcher sends, `0a 45 ...`, are dropped, the location
 reports still shown). Roaming, AFC, Tones and LIP requests are kept across
 power cycles; Late calls and Encrypted are off (Mute) at power on.
+
+**Group filter** leaves out the calls to every group whose number starts
+with a prefix: `10` takes the groups 10, 100 to 109, 1000 to 1099 and so
+on, `560` the groups 560, 5600 to 5609... Their calls are treated as those
+of an excluded group (**#** on the groups page): shown, `Filtered` on the
+call card, but neither played nor followed to another carrier. ENTER opens
+it: the number keys type the digits, **\*** puts a space before the next
+prefix (`10 560`, up to 6 prefixes and 15 characters), UP or DOWN deletes
+the last character, ENTER keeps it and ESC leaves it as it was; ENTER with
+nothing typed turns it off (`Off`). A group selected (ENTER on the groups
+page) is played even if a prefix takes it. The groups it leaves out are
+listed as `x` in grey on the groups page, their calls in grey on the calls
+page, and the top bar shows `X` while it is set. Calls to a radio are not
+filtered. It is kept across power cycles, in a record of its own.
+
+**Group priority** decides which of two clear calls at once is played: the
+call to a group whose number starts with an earlier prefix comes first.
+With `100 101 102` the groups 100xyz come first, 101xyz next, 102xyz after
+them, and the calls to any other group or to a radio last. A call of a
+higher priority takes over at once from the one being played, on another
+timeslot or another carrier; of two calls of the same priority, the first
+one heard keeps playing. It is typed as the group filter, highest priority
+first, and kept with it. The groups page shows the priority after the `G`
+(`G1 100123`). It only orders the calls played: the groups selected, the
+excluded ones and the group filter still decide which calls are played at
+all. A call followed on another carrier gives way to a call of a higher
+priority only if its set-up is heard there.
 In TETRA the macro menu turns four of them on or off too: **1** Roaming,
 **2** Tones, **3** Late calls, **4** Encrypted, white when on and grey when
 off.
@@ -797,11 +824,10 @@ by date.
 The **Settings** tab holds every setting the radio keeps across power
 cycles, grouped as in its menus: display (brightness, timer, battery icon,
 RX wake), radio (squelch, VOX, power-on code, locator, TX inhibit), TETRA
-(roaming, AFC and the correction it learned, tones, LIP requests), M17
-(callsign, destination, meta text, CAN, CAN RX check), DMR (ID, TG/ID,
-call, CC, slot, TX polarity), accessibility (macro latch, voice, phonetic)
-and clock. Change
-them and press **Apply settings**, then **Write radio**; **Defaults** fills
+(roaming, AFC and the correction it learned, tones, LIP requests, group
+filter and priority), M17 (callsign, destination, meta text, CAN, CAN RX check), DMR
+(ID, TG/ID, call, CC, slot, TX polarity), accessibility (macro latch,
+voice, phonetic) and clock. Change them and press **Apply settings**, then **Write radio**; **Defaults** fills
 in the firmware's defaults. A forgotten power-on code is set back to `Off`
 here. The TETRA late calls and encrypted calls are not kept by the radio,
 so they are not there. Settings the radio has not saved yet show their

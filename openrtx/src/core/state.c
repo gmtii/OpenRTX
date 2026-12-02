@@ -68,6 +68,12 @@ void state_init()
         state.qth_grid[sizeof(state.qth_grid) - 1] = '\0';
     }
 #endif
+#ifdef CONFIG_TETRA
+    if (nvm_readTetraFilter(state.tetra_filter, state.tetra_prio) < 0) {
+        state.tetra_filter[0] = '\0';
+        state.tetra_prio[0] = '\0';
+    }
+#endif
 
 /*
      * Initialise remaining fields
@@ -112,6 +118,9 @@ void state_terminate()
 #endif
 #ifdef CONFIG_QTH_GRID
     nvm_writeQthGrid(state.qth_grid);
+#endif
+#ifdef CONFIG_TETRA
+    nvm_writeTetraFilter(state.tetra_filter, state.tetra_prio);
 #endif
     pthread_mutex_destroy(&state_mutex);
 }
@@ -159,6 +168,12 @@ static void saveOnChange()
     char qth[sizeof(state.qth_grid)];
     memcpy(qth, state.qth_grid, sizeof(qth));
 #endif
+#ifdef CONFIG_TETRA
+    char tfilt[sizeof(state.tetra_filter)];
+    char tprio[sizeof(state.tetra_prio)];
+    memcpy(tfilt, state.tetra_filter, sizeof(tfilt));
+    memcpy(tprio, state.tetra_prio, sizeof(tprio));
+#endif
     pthread_mutex_unlock(&state_mutex);
 
     // Never store a brightness of 0, as in state_terminate()
@@ -178,6 +193,10 @@ static void saveOnChange()
 #endif
 #ifdef CONFIG_QTH_GRID
     crc ^= (uint32_t)crc_ccitt(qth, sizeof(qth)) * 3266489917u;
+#endif
+#ifdef CONFIG_TETRA
+    crc ^= (uint32_t)crc_ccitt(tfilt, sizeof(tfilt)) * 668265263u;
+    crc ^= (uint32_t)crc_ccitt(tprio, sizeof(tprio)) * 2246822519u;
 #endif
     if (!crcKnown) {
         savedCrc = pendingCrc = crc;
@@ -210,6 +229,10 @@ static void saveOnChange()
 #ifdef CONFIG_QTH_GRID
     if (ret == 0)
         ret = nvm_writeQthGrid(qth);
+#endif
+#ifdef CONFIG_TETRA
+    if (ret == 0)
+        ret = nvm_writeTetraFilter(tfilt, tprio);
 #endif
     if (ret == 0)
         savedCrc = crc;
