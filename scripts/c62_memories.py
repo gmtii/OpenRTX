@@ -693,6 +693,8 @@ FIELDS = [
     choice("TETRA", "Tones", REC_SETTINGS, 30, 1, 1, OFF_ON),
     choice("TETRA", "LIP requests", REC_SETTINGS, 30, 2, 1,
            ["Show", "Hide"]),
+    choice("TETRA", "UL demod", REC_SETTINGS, 30, 4, 1, ["Burst", "Track"],
+           hint="Uplink demodulator: Burst, or the tracking one"),
     _group_prefixes("Group filter", 0, "Prefixes, as 10 560; empty: off"),
     _group_prefixes("Group priority", 16,
                     "Prefixes, highest first, as 100 101; empty: off"),

@@ -233,6 +233,7 @@ const char *settings_tetra_items[] =
     "LIP requests",
     "Group filter",
     "Group priority",
+    "UL demod",
 };
 const uint8_t settings_tetra_num = sizeof(settings_tetra_items)
                                  / sizeof(settings_tetra_items[0]);
@@ -1784,6 +1785,14 @@ const char *_ui_tetraFilterEdit(void)
            && (ui_state.menu_selected != T_GROUP_PRIO)))
         return NULL;
     return ui_state.tetra_filter_buf;
+}
+
+/* Uplink demodulator, burst or tracking: used from the next uplink on */
+static void _ui_setTetraUlTrack(bool track)
+{
+    state.settings.tetraUlTrack = track ? 1 : 0;
+    vp_beep(track ? BEEP_FUNCTION_LATCH_ON : BEEP_FUNCTION_LATCH_OFF,
+            LONG_BEEP);
 }
 
 /* LIP messages without a position dropped: kept in the settings */
@@ -4238,6 +4247,10 @@ void ui_updateFSM(bool *sync_rtx)
                             tetraStatus_groupPriority(
                                 ui_state.tetra_filter_buf);
                             ui_state.edit_mode = true;
+                            break;
+                        case T_UL_DEMOD:
+                            _ui_setTetraUlTrack(
+                                !state.settings.tetraUlTrack);
                             break;
                         default:
                             break;
