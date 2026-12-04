@@ -19,7 +19,8 @@
  *   tetra_ul_sim [snr_dB] [seed] [burst] [radios] [b_slot] [b_dB]
  *
  * snr_dB: signal to noise ratio of radio A in a 25 kHz channel; burst: 1 to
- * put the demodulator in burst mode on the uplink; radios: 1 radio A only,
+ * put the demodulator in burst mode on the uplink, 2 for the burst
+ * demodulator (TetraBurst) started from the downlink's gain and equalizer; radios: 1 radio A only,
  * 2 radio B only, 3 both (default); b_slot: timeslot of radio B, 3 (default,
  * a free slot each side), 2 (right after radio A, only the guard between
  * them, as two radios on consecutive slots) or 0 (right before radio A);
@@ -37,6 +38,7 @@
 #include <tetra/tetra_coding.h>
 #include <tetra/tetra_speech.h>
 #include <tetra/tetra_tx.h>
+#include "protocols/TETRA/TetraBurst.h"
 #include "protocols/TETRA/TetraDemod.h"
 
 #define FS 144000.0 /* Simulation rate: 8 samples per symbol */
@@ -345,7 +347,7 @@ int main(int argc, char **argv)
 {
     double snr = (argc > 1) ? atof(argv[1]) : 20;
     unsigned seed = (argc > 2) ? (unsigned)atoi(argv[2]) : 1;
-    bool burst = (argc > 3) && atoi(argv[3]) != 0;
+    int burst = (argc > 3) ? atoi(argv[3]) : 0;
     int radios = (argc > 4) ? atoi(argv[4]) : 3;
     int bSlot = (argc > 5) ? atoi(argv[5]) : 3;
     double bDb = (argc > 6) ? atof(argv[6]) : -6;
@@ -459,7 +461,8 @@ int main(int argc, char **argv)
     cfg.promiscuous = true;
     tetra_tmo_init(&rx, &cfg);
 
-    static int8_t soft[960];
+    static struct tetraBurst tb;
+    static int8_t soft[TETRA_BURST_SOFT_MAX(960)];
     const size_t chunk = 960;
     for (size_t n = 0; n < na; n += chunk) {
         size_t len = (na - n < chunk) ? na - n : chunk;
@@ -471,11 +474,30 @@ int main(int argc, char **argv)
                    (unsigned)tetraDemod_reacquisitions(&dm));
             /* Retuned to the uplink */
             tetraDemod_setHold(&dm, true);
-            tetraDemod_setBurst(&dm, burst);
+            tetraDemod_setBurst(&dm, burst == 1);
+            if (burst == 2)
+                tetraBurst_init(&tb, dm.gain * (getenv("UL_GAIN")
+                                                    ? atof(getenv("UL_GAIN"))
+                                                    : 1.0f),
+                                dm.eq);
             tetra_tmo_init(&rx, &cfg);
             tetra_tmo_set_uplink_cell(&rx, MCC, MNC, CC);
         }
-        size_t k = tetraDemod_process(&dm, audio + n, len, soft);
+        size_t k;
+        if (burst == 2 && n >= ulAudio) {
+            uint32_t nb = tb.bursts;
+            k = tetraBurst_process(&tb, audio + n, len, soft);
+            if (getenv("UL_LEVELS") && tb.bursts != nb)
+                printf("burst %u at %u level %u%%\n", (unsigned)tb.bursts,
+                       (unsigned)(tb.lastAt / (SLOT_SYM * SPS / 4)),
+                       tetraBurst_level(&tb));
+            uint32_t crc = tetra_tmo_crc_ok(&rx);
+            tetra_tmo_push_soft(&rx, soft, k);
+            if (tetra_tmo_crc_ok(&rx) != crc)
+                tetraBurst_signalOk(&tb);
+            continue;
+        }
+        k = tetraDemod_process(&dm, audio + n, len, soft);
         if (n >= ulAudio)
             tetra_tmo_push_soft(&rx, soft, k);
     }
@@ -487,8 +509,14 @@ int main(int argc, char **argv)
            sentTraffic, evTrafficBad);
     printf("  TX dem.  %3u/%3u (radio B, slot %d, %+.0f dB)\n", evDemand,
            sentDemand, bSlot, bDb);
-    printf("  uplink events %u, phase error %u%%\n", evUplink,
-           tetraDemod_phaseError(&dm));
+    if (burst == 2)
+        printf("  uplink events %u, bursts %u (clear %u), phase error %u%%, "
+               "last level %u%%\n", evUplink, (unsigned)tb.bursts,
+               (unsigned)tb.goodBursts, tetraBurst_phaseError(&tb),
+               tetraBurst_level(&tb));
+    else
+        printf("  uplink events %u, phase error %u%%\n", evUplink,
+               tetraDemod_phaseError(&dm));
     free(iq);
     free(audio);
     return 0;

@@ -16,12 +16,14 @@ extern "C" {
 #endif
 
 /*
- * Burst demodulator for TETRA direct mode (DMO), for FM discriminator audio.
+ * Burst demodulator for the TETRA TMO uplink, for FM discriminator audio.
+ * From the direct mode (DMO) one of sp5wwp/OpenRTX c62/tetra (e21ab4d0,
+ * 97b3a8ad), for the uplink's bursts.
  *
- * In DMO the carrier is there for one burst at a time, and bursts come from
- * different radios: each has its own timing and carrier offset, with noise
- * in between. Nothing can be tracked through that, so each burst is
- * demodulated as a block, about 20 ms after it was received:
+ * On the uplink the carrier is there for one burst at a time, and bursts
+ * come from different radios: each has its own timing and carrier offset,
+ * with noise in between. Nothing can be tracked through that, so each burst
+ * is demodulated as a block, about 20 ms after it was received:
  *
  *  1. interpolate to 144 kHz (8 samples per symbol) and integrate over one
  *     symbol, as TetraDemod; equalize
@@ -36,11 +38,17 @@ extern "C" {
  *
  * The gain, the equalizer and the context correction (see TetraDemod.c)
  * belong to the radio, not to the signal. They are adapted on good bursts.
+ *
+ * The detector is as long as a normal uplink burst (NUB). A control uplink
+ * burst (CB, half a slot) gives at most 103/231 of its peak, on a plateau
+ * where it cannot be placed well: it is found and put out, the burst
+ * framer of libtetra aligning it on its training sequence, but it neither
+ * adapts the equalizer nor sets the slot grid.
  */
 
 #define TETRA_BURST_IN_RATE 48000
 #define TETRA_BURST_SPS 8
-#define TETRA_BURST_SYMBOLS 235 /* Length of a DMO burst */
+#define TETRA_BURST_SYMBOLS 231 /* Length of a normal uplink burst */
 #define TETRA_BURST_HIST 8192   /* 144 kHz samples kept, power of two */
 #define TETRA_BURST_INTERP 12
 #define TETRA_BURST_EQ_TAPS 9
@@ -88,6 +96,7 @@ struct tetraBurst {
     float errPow;    /* Mean square phase error of the last bursts, rad^2 */
     float offset;    /* Mean carrier offset of the last bursts, rad/symbol */
     uint32_t goodBursts;
+    float lastLevel; /* Detector peak of the last burst, part of a clear one */
 };
 
 /**
@@ -114,6 +123,11 @@ size_t tetraBurst_process(struct tetraBurst *b, const int16_t *in, size_t n,
  * the slot grid it has holds, look for weak bursts on it.
  */
 void tetraBurst_signalOk(struct tetraBurst *b);
+
+/**
+ * @return detector peak of the last burst, % of a clean burst's.
+ */
+unsigned tetraBurst_level(const struct tetraBurst *b);
 
 /**
  * @return RMS phase error of the last bursts, % of pi/4.

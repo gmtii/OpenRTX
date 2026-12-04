@@ -32,15 +32,26 @@
 #define DETECT_POW POWER(DET)
 #define DUE 0.10f
 #define DUE_POW POWER(DUE)
-#define CLR 0.30f
-#define CLEAR_POW POWER(CLR)
+/* Above a control uplink burst's most (103/231 = 0.45): normal bursts only */
+#ifndef TETRA_BURST_CLEAR
+#define TETRA_BURST_CLEAR 0.55f
+#endif
+#define CLEAR_POW POWER(TETRA_BURST_CLEAR)
 #define SLOT (255 * SPS)
 #define DUE_WINDOW (DUE_SYM * SPS) /* Samples either side */
 #define DUE_LAST (72u * SLOT)      /* How long: a multiframe */
 #define DUE_LAST_OK (288u * SLOT)  /* After a block decoded: 4 s */
 #define DUE_SYM 16
-/* Bursts are a slot (255 symbols) apart at least, with some tolerance */
-#define SPACING (245 * SPS)
+/*
+ * Peaks this far apart are two bursts. In DMO a slot (255 symbols) less
+ * some tolerance; on the uplink a control burst (half a slot) ends 117
+ * symbols or more after the normal burst before it, and a stronger one
+ * that close would take its place as a better peak of the same burst.
+ */
+#ifndef TETRA_BURST_SPACING
+#define TETRA_BURST_SPACING 100
+#endif
+#define SPACING (TETRA_BURST_SPACING * SPS)
 /* When to judge a candidate: the peak of a burst in the next slot is seen */
 #define HOLD (260 * SPS)
 /*
@@ -61,9 +72,22 @@
  * the sum's maximum). Not judged by the error: with a wrong equalizer it is
  * high, and would stay so.
  */
-#define LEARN_POW POWER(0.35f)
+#ifndef TETRA_BURST_LEARN
+#define TETRA_BURST_LEARN 0.55f
+#endif
+#define LEARN_POW POWER(TETRA_BURST_LEARN)
 #define SKIP_ERROR (0.70f * PI_F / 4)
 #define EQ_MU 0.002f
+/*
+ * The gain, started from the downlink's, must be right within about 10%:
+ * four times a phase change is pi only at the right scale, and the
+ * detector finds nothing much beyond that. The mean absolute phase change
+ * of pi/4-DQPSK is pi/2 (and that of noise too): the equalizer, which
+ * holds the gain, is scaled towards it on every burst found, so that a
+ * gain off by 25% comes right in a few bursts.
+ */
+#define GAIN_MU 0.25f
+#define GAIN_STEP 1.25f
 #define CTX_MU 0.008f
 /* Soft value at pi/4 from the decision boundary, see TetraDemod.c */
 #define SOFT_SCALE 200.0f
@@ -182,8 +206,11 @@ static void followOffset(const float *err, float *offs)
 
 /**
  * Demodulate the burst found: candidate's end position.
+ *
+ * @param stop: no symbols put out from this position on, where a stronger
+ * burst after this one starts its own (its margin taken); 0 for no limit.
  */
-static size_t demodulate(struct tetraBurst *b, int8_t *soft)
+static size_t demodulate(struct tetraBurst *b, uint32_t stop, int8_t *soft)
 {
     /* Peak of the detector's power, between samples */
     float pm = (float)b->cand.before, p0 = (float)b->cand.pow;
@@ -218,6 +245,23 @@ static size_t demodulate(struct tetraBurst *b, int8_t *soft)
         for (int i = 0; i < EQ_TAPS; i++)
             acc += b->eq[i] * raw[j + i];
         y[j] = wrapf(acc - offset);
+    }
+
+    /* Gain: the mean absolute phase change is pi/2 */
+    if (b->cand.pow > DETECT_POW) {
+        float m = 0;
+        for (int j = MARGIN + 4; j < MARGIN + LEN - 4; j++)
+            m += fabsf(y[j]);
+        m /= LEN - 8;
+        if (m > 0) {
+            float r = (PI_F / 2) / m;
+            r = r > GAIN_STEP ? GAIN_STEP : (r < 1 / GAIN_STEP ? 1 / GAIN_STEP : r);
+            float k = 1 + GAIN_MU * (r - 1);
+            for (int i = 0; i < EQ_TAPS; i++)
+                b->eq[i] *= k;
+            for (int j = 0; j < BLOCK; j++)
+                y[j] = wrapf(y[j] * k);
+        }
     }
 
     /* The rest of the offset, along the burst, from the decisions: twice */
@@ -286,12 +330,15 @@ static size_t demodulate(struct tetraBurst *b, int8_t *soft)
         s2 = s2 > 127 ? 127 : (s2 < -127 ? -127 : s2);
         if (j < skip)
             continue;
+        if (stop != 0 && (int32_t)(start + j * SPS - stop) >= 0)
+            break;
         soft[out++] = (int8_t)lrintf(s1);
         soft[out++] = (int8_t)lrintf(s2);
+        b->outPos = start + (j + 1) * SPS;
     }
-    b->outPos = start + BLOCK * SPS;
 
     mseOut /= LEN - 4;
+    b->lastLevel = sqrtf((float)b->cand.pow) / (127.0f * LEN);
     b->bursts++;
     b->lastAt = b->cand.at;
     if (learn) {
@@ -332,7 +379,22 @@ static size_t judge(struct tetraBurst *b, int8_t *soft)
     if (b->rival.valid && !(b->follow.valid && b->follow.pow > b->rival.pow)) {
         b->cand = b->rival;
     } else {
-        out = demodulate(b, soft);
+        /*
+         * A stronger burst next: this one's symbols stop where that one's
+         * margin starts. Else noise found in the slot before a burst, put
+         * out with its own timing and offset, takes the burst's first
+         * symbols.
+         */
+        uint32_t stop = 0;
+        if (b->follow.valid && b->follow.pow > b->cand.pow) {
+            stop = b->follow.at - (LEN - 1 + MARGIN) * SPS - SPS / 2;
+            /* Never into a clear burst of its own, its tail bits included:
+             * the next one may be a short control burst right after it */
+            uint32_t end = b->cand.at + 2 * SPS;
+            if (b->cand.pow > DETECT_POW && (int32_t)(end - stop) > 0)
+                stop = end;
+        }
+        out = demodulate(b, stop, soft);
         b->cand = b->follow;
     }
     b->rival.valid = b->rival.next = false;
@@ -450,6 +512,11 @@ void tetraBurst_signalOk(struct tetraBurst *b)
     } else if ((int32_t)(until - b->gridUntil) > 0) {
         b->gridUntil = until;
     }
+}
+
+unsigned tetraBurst_level(const struct tetraBurst *b)
+{
+    return (unsigned)lrintf(100.0f * b->lastLevel);
 }
 
 unsigned tetraBurst_phaseError(const struct tetraBurst *b)
