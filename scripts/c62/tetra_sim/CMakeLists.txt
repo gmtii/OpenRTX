@@ -26,6 +26,7 @@ add_subdirectory(${LIBTETRA} libtetra EXCLUDE_FROM_ALL)
 set(OPENRTX_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 add_executable(tetra_ul_sim
   tetra_ul_sim.c
+  ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/TetraBurst.c
   ${OPENRTX_ROOT}/openrtx/src/protocols/TETRA/TetraDemod.c)
 target_include_directories(tetra_ul_sim PRIVATE ${OPENRTX_ROOT}/openrtx/include)
 target_compile_options(tetra_ul_sim PRIVATE -O2 -Wall -Wextra)
