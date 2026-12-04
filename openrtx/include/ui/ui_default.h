@@ -198,6 +198,7 @@ enum settingsTetraItems
     T_LIP_REQ,
     T_GROUP_FILTER,
     T_GROUP_PRIO,
+    T_UL_DEMOD,
 };
 #endif
 

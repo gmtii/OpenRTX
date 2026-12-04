@@ -445,10 +445,20 @@ uplink of the main carrier, from the cell's duplex spacing (10 MHz below
 when the cell gave none). libtetra decodes it while not synchronised to a
 downlink, given the cell heard before for the scrambling: call set-up,
 requests to talk, SDS and status, and speech, which is played if clear.
-The radios' bursts come and go, each with its own timing, so the
-demodulator goes to a burst mode: it chooses each symbol's timing over the
-32 symbols around it, and keeps the clock, gain and offset learned on the
-downlink. On the main screen the top bar shows `UL` (filled while a burst
+The radios' bursts come and go, each with its own timing and carrier
+offset, with noise between them. They go through a burst demodulator
+(TetraBurst, from SP5WWP's direct mode one): each burst is demodulated as
+a block about 20 ms after it came in, its timing and offset taken from the
+burst itself (four times the phase change of a pi/4-DQPSK symbol is always
+pi, so that phasor summed over a burst's length peaks at its end, its
+angle giving the offset). It starts from the gain and equalizer learned on
+the downlink and keeps adapting them on clear bursts; weak bursts are
+looked for a whole number of slots after a clear one. **UL demod** in
+Settings > TETRA (`Burst` or `Track`) gives the uplink to the tracking
+demodulator instead, in a burst mode where each symbol's timing is chosen
+over the 32 symbols around it, with the clock, gain and offset of the
+downlink; it is used from the next time the uplink is listened to. On the
+main screen the top bar shows `UL` (filled while a burst
 comes in) in place of `SYNC`, with the uplink frequency, green during a
 burst, the number of uplink messages decoded, and the last activity
 (`1234567 > G 9001 set-up 3s`, `asks to talk`, `SDS`, `voice`). The
@@ -458,15 +468,30 @@ the downlink. Encrypted uplink is shown, not decrypted.
 
 `scripts/c62/tetra_sim/` simulates the receive chain on the PC: real TMO
 uplink bursts from libtetra's TX blocks, modulated, with noise, an IF
-filter and an FM discriminator, through TetraDemod and libtetra. It
-counts what is decoded, in continuous or burst mode:
+filter and an FM discriminator, through the demodulators and libtetra.
+It counts what is decoded, with the tracking demodulator in continuous
+(0) or burst mode (1), or with the burst demodulator (2):
 
 ```bash
 cmake -S OpenRTX/scripts/c62/tetra_sim -B build_sim \
       -DLIBTETRA=$PWD/modules/lib/libtetra
 cmake --build build_sim
-build_sim/tetra_ul_sim 20 1 1   # SNR dB, seed, burst mode
+build_sim/tetra_ul_sim 20 1 2   # SNR dB, seed, demodulator
 ```
+
+Speech slots (of 545) and SDS (of 117) of a radio decoded, burst mode of
+the tracking demodulator against the burst demodulator:
+
+| SNR | Speech | SDS |
+|---|---|---|
+| 25 dB | 544 / 543 | 117 / 117 |
+| 12 dB | 528 / 542 | 116 / 117 |
+| 10 dB | 468 / 522 | 105 / 115 |
+| 8 dB | 274 / 425 | 57 / 87 |
+
+The control bursts (call set-up, requests to talk) of a second radio 6 dB
+weaker come out about the same, a little fewer (186 against 200 of 234)
+when it sends right after the first one.
 
 A firmware built with the baseband dump keeps it working in T mode, to
 capture what the radio receives.
@@ -825,7 +850,7 @@ The **Settings** tab holds every setting the radio keeps across power
 cycles, grouped as in its menus: display (brightness, timer, battery icon,
 RX wake), radio (squelch, VOX, power-on code, locator, TX inhibit), TETRA
 (roaming, AFC and the correction it learned, tones, LIP requests, group
-filter and priority), M17 (callsign, destination, meta text, CAN, CAN RX check), DMR
+filter and priority, uplink demodulator), M17 (callsign, destination, meta text, CAN, CAN RX check), DMR
 (ID, TG/ID, call, CC, slot, TX polarity), accessibility (macro latch,
 voice, phonetic) and clock. Change them and press **Apply settings**, then **Write radio**; **Defaults** fills
 in the firmware's defaults. A forgotten power-on code is set back to `Off`

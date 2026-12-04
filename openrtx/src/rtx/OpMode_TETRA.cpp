@@ -12,6 +12,7 @@
 #include "interfaces/delays.h"
 #include "interfaces/platform.h"
 #include "interfaces/radio.h"
+#include "protocols/TETRA/TetraBurst.h"
 #include "protocols/TETRA/TetraCell.h"
 #include "protocols/TETRA/TetraDemod.h"
 #include "protocols/TETRA/TetraRoam.h"
@@ -80,8 +81,34 @@
 
 /* Large state: static, there is only one TETRA mode */
 static int16_t baseband[2 * HALF_SAMPLES];
-static int8_t soft[HALF_SAMPLES * 3 / 4 + 8];
+static int8_t soft[TETRA_BURST_SOFT_MAX(HALF_SAMPLES)];
 static struct tetraDemod demod;
+
+/*
+ * Uplink: the burst demodulator (TetraBurst), unless the tracking one is
+ * asked for (Settings > TETRA > UL demod). Large (23 KB) and used on the
+ * uplink only: in PSRAM on the C62, set up at each uplinkBegin().
+ */
+#ifdef PLATFORM_C62
+static struct tetraBurst ulBurst __attribute__((section(".psram_section")));
+#else
+static struct tetraBurst ulBurst;
+#endif
+static bool ulBurstOn;        /* The uplink goes through ulBurst */
+static uint32_t ulBursts;     /* Its bursts, last seen */
+static long long ulBurstTick; /* When the last clear one came */
+/* A burst found this lately, this strong (% of a clean one), lights the
+ * uplink as present: the ones found where due are mostly noise */
+#define UL_PRESENT_MS 150
+#define UL_PRESENT_LEVEL 20
+/*
+ * Radians per unit of audio integrated over a symbol, as measured on a C62
+ * (sp5wwp/OpenRTX c62/tetra): the burst demodulator's gain when the
+ * tracking one has not learned one yet (tetraDemod_init() leaves 1).
+ */
+#ifndef CONFIG_TETRA_BURST_GAIN
+#define CONFIG_TETRA_BURST_GAIN 1.9e-5f
+#endif
 static struct tetra_tmo_rx tmo;
 static uint32_t lastCrc; /* libtetra's blocks passing their CRC, last seen */
 
@@ -584,7 +611,22 @@ void OpMode_TETRA::uplinkBegin(rtxStatus_t *const rtx)
     radio_retuneRx(ulHz);
     tunedHz = ulHz;
     tetraDemod_setHold(&demod, true);
-    tetraDemod_setBurst(&demod, true);
+    /*
+     * The burst demodulator starts from what the downlink taught the
+     * tracking one: its gain and equalizer (both in radians), the radio's
+     * and not the signal's. The tracking one, if asked for, goes to its
+     * burst mode instead.
+     */
+    ulBurstOn = (state.settings.tetraUlTrack == 0);
+    if (ulBurstOn) {
+        const float gain = (demod.gain != 1.0f) ? demod.gain
+                                                : CONFIG_TETRA_BURST_GAIN;
+        tetraBurst_init(&ulBurst, gain, demod.eq);
+        ulBursts = 0;
+        ulBurstTick = 0;
+    } else {
+        tetraDemod_setBurst(&demod, true);
+    }
     tetra_tmo_resync(&tmo);
     tetra_tmo_set_uplink_cell(&tmo, ulMcc, ulMnc, ulColour);
     settleBlocks = SETTLE_BLOCKS;
@@ -594,6 +636,8 @@ void OpMode_TETRA::uplinkEnd(rtxStatus_t *const rtx)
 {
     (void)rtx;
     uplink = false;
+    /* The tracking demodulator was not fed meanwhile: it re-acquires */
+    ulBurstOn = false;
     radio_retuneRx(mainHz);
     tunedHz = mainHz;
     tetraDemod_setBurst(&demod, false);
@@ -766,9 +810,34 @@ void OpMode_TETRA::update(rtxStatus_t *const rtx, const bool newCfg)
         return;
     }
 
+    /* On the uplink: no slot grid to keep, no call to follow */
+    if (uplink && ulBurstOn) {
+        size_t n = tetraBurst_process(&ulBurst, block.data, block.len, soft);
+        const uint32_t crc = tetra_tmo_crc_ok(&tmo);
+        tetra_tmo_push_soft(&tmo, soft, n);
+        /* A block decoded: the slot grid of its burst holds */
+        if (tetra_tmo_crc_ok(&tmo) != crc)
+            tetraBurst_signalOk(&ulBurst);
+
+        const long long now = getTick();
+        if (ulBurst.bursts != ulBursts) {
+            ulBursts = ulBurst.bursts;
+            if (tetraBurst_level(&ulBurst) >= UL_PRESENT_LEVEL)
+                ulBurstTick = now;
+        }
+        const bool present = ulBurstTick != 0
+                          && now - ulBurstTick < UL_PRESENT_MS;
+        tetraStatus_setDemod(tetraBurst_phaseError(&ulBurst),
+                             tetraBurst_carrierOffset(&ulBurst), present);
+        if (present)
+            platform_ledOn(GREEN);
+        else
+            platform_ledOff(GREEN);
+        return;
+    }
+
     size_t n = tetraDemod_process(&demod, block.data, block.len, soft);
 
-    /* On the uplink: no slot grid to keep, no call to follow */
     if (uplink) {
         tetra_tmo_push_soft(&tmo, soft, n);
         const bool present = tetraDemod_present(&demod);

@@ -1366,6 +1366,11 @@ static int _ui_getTetraValueName(char *buf, uint8_t max_len, uint8_t index)
                 sniprintf(buf, max_len, "%s", currentLanguage->off);
             return 0;
         }
+        case T_UL_DEMOD:
+            // Uplink demodulator: burst (TetraBurst) or tracking
+            sniprintf(buf, max_len, "%s", state.settings.tetraUlTrack
+                                              ? "Track" : "Burst");
+            return 0;
         case T_LIP_REQ:
             // LIP requests and other messages without a position
             sniprintf(buf, max_len, "%s", tetraSds_hideLipOther()
