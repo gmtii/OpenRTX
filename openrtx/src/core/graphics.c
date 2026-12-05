@@ -97,8 +97,41 @@ typedef struct {
     uint16_t r : 5;
 } rgb565_t;
 
+static uint8_t theme = GFX_THEME_NORMAL;
+
+/*
+ * The colour as the theme shows it. Night: the luma (ITU-R BT.601 weights,
+ * in 256ths) in the red channel only. Sun: the luma inverted, with the
+ * contrast raised by half around mid-grey, for reading in sunlight.
+ */
+static color_t _applyTheme(color_t color)
+{
+    if (theme == GFX_THEME_NORMAL)
+        return color;
+
+    uint8_t luma = (color.r * 77 + color.g * 150 + color.b * 29) >> 8;
+    if (theme == GFX_THEME_NIGHT) {
+        color.r = luma;
+        color.g = 0;
+        color.b = 0;
+        return color;
+    }
+
+    int16_t grey = 128 + ((127 - luma) * 3) / 2;
+    if (grey < 0)
+        grey = 0;
+    if (grey > 255)
+        grey = 255;
+    color.r = grey;
+    color.g = grey;
+    color.b = grey;
+    return color;
+}
+
 static rgb565_t _true2highColor(color_t true_color)
 {
+    true_color = _applyTheme(true_color);
+
     rgb565_t high_color;
     high_color.r = true_color.r >> 3;
     high_color.g = true_color.g >> 2;
@@ -184,8 +217,27 @@ void gfx_clearRows(uint8_t startRow, uint8_t endRow)
     memset(framebuffer + start, 0x00, height);
 }
 
+void gfx_setTheme(uint8_t newTheme)
+{
+#ifdef CONFIG_PIX_FMT_RGB565
+    theme = newTheme;
+#else
+    (void) newTheme;
+#endif
+}
+
 void gfx_clearScreen()
 {
+#ifdef CONFIG_PIX_FMT_RGB565
+    // Black as the theme shows it: white in the sun theme
+    if (theme == GFX_THEME_SUN) {
+        const color_t black = { 0, 0, 0, 255 };
+        rgb565_t background = _true2highColor(black);
+        for (size_t i = 0; i < FB_SIZE; i++)
+            framebuffer[i] = background;
+        return;
+    }
+#endif
     // Set the whole framebuffer to 0x00 = make the screen black
     memset(framebuffer, 0x00, FB_SIZE * sizeof(PIXEL_T));
 }

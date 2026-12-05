@@ -88,10 +88,27 @@ typedef enum {
 } textAlign_t;
 
 /**
+ * Colour themes of the screen, applied to every pixel drawn.
+ */
+enum gfxTheme {
+    GFX_THEME_NORMAL = 0, ///< Colours as drawn.
+    GFX_THEME_NIGHT,      ///< Brightness of each colour, in red only.
+    GFX_THEME_SUN,        ///< Inverted grey scale: dark on a white screen.
+};
+
+/**
  * This function calls the correspondent method of the low level interface display.h
  * It initializes the display.
  */
 void gfx_init();
+
+/**
+ * Set the colour theme for what is drawn from now on. Only RGB565 screens
+ * apply it; the caller redraws the screen.
+ *
+ * @param theme: the theme, enum gfxTheme.
+ */
+void gfx_setTheme(uint8_t theme);
 
 /**
  * This function calls the correspondent method of the low level interface display.h
