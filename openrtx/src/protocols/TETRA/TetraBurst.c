@@ -86,6 +86,13 @@
  * holds the gain, is scaled towards it on every burst found, so that a
  * gain off by 25% comes right in a few bursts.
  */
+/*
+ * The equalizer starts again when its centre tap or its DC gain leaves this
+ * factor of where it started, the gain corrections followed. All taps near
+ * zero is a trap: every symbol then has the same phase, which fits a
+ * constellation point with no error at all, so learning keeps it there.
+ */
+#define EQ_RANGE 2.0f
 #define GAIN_MU 0.25f
 #define GAIN_STEP 1.25f
 #define CTX_MU 0.008f
@@ -148,6 +155,7 @@ void tetraBurst_init(struct tetraBurst *b, float gain, const float *eq)
         memcpy(b->eq, eq, sizeof(b->eq));
     else
         b->eq[EQ_HALF] = 1.0f;
+    memcpy(b->eqStart, b->eq, sizeof(b->eq));
     b->errPow = 1.0f;
 }
 
@@ -210,6 +218,24 @@ static void followOffset(const float *err, float *offs)
  * @param stop: no symbols put out from this position on, where a stronger
  * burst after this one starts its own (its margin taken); 0 for no limit.
  */
+/**
+ * Whether the equalizer is still where it can be: finite, centre tap and DC
+ * gain within EQ_RANGE of the start.
+ */
+static bool eqSane(const struct tetraBurst *b)
+{
+    float dc = 0, dc0 = 0;
+    for (int i = 0; i < EQ_TAPS; i++) {
+        if (!isfinite(b->eq[i]))
+            return false;
+        dc += b->eq[i];
+        dc0 += b->eqStart[i];
+    }
+    float c = b->eq[EQ_HALF], c0 = b->eqStart[EQ_HALF];
+    return c * EQ_RANGE > c0 && c < c0 * EQ_RANGE && dc * EQ_RANGE > dc0
+        && dc < dc0 * EQ_RANGE;
+}
+
 static size_t demodulate(struct tetraBurst *b, uint32_t stop, int8_t *soft)
 {
     /* Peak of the detector's power, between samples */
@@ -257,8 +283,10 @@ static size_t demodulate(struct tetraBurst *b, uint32_t stop, int8_t *soft)
             float r = (PI_F / 2) / m;
             r = r > GAIN_STEP ? GAIN_STEP : (r < 1 / GAIN_STEP ? 1 / GAIN_STEP : r);
             float k = 1 + GAIN_MU * (r - 1);
-            for (int i = 0; i < EQ_TAPS; i++)
+            for (int i = 0; i < EQ_TAPS; i++) {
                 b->eq[i] *= k;
+                b->eqStart[i] *= k;
+            }
             for (int j = 0; j < BLOCK; j++)
                 y[j] = wrapf(y[j] * k);
         }
@@ -303,6 +331,12 @@ static size_t demodulate(struct tetraBurst *b, uint32_t stop, int8_t *soft)
             float mu = EQ_MU * e / pow;
             for (int i = 0; i < EQ_TAPS; i++)
                 b->eq[i] -= mu * (raw[j + i] - (i == EQ_HALF ? mean : 0));
+        }
+        if (!eqSane(b)) {
+            memcpy(b->eq, b->eqStart, sizeof(b->eq));
+            memset(b->ctxTable, 0, sizeof(b->ctxTable));
+            b->eqResets++;
+            learn = false;
         }
     }
 

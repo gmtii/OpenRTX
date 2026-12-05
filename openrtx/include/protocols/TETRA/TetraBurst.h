@@ -90,6 +90,7 @@ struct tetraBurst {
     uint32_t outPos;    /* Next output symbol, in 144 kHz samples */
     /* Radio: equalizer (with the gain), context correction */
     float eq[TETRA_BURST_EQ_TAPS];
+    float eqStart[TETRA_BURST_EQ_TAPS]; /* What it starts from, gain kept */
     float ctxTable[TETRA_BURST_CTX_SIZE];
     /* Statistics */
     uint32_t bursts; /* Bursts demodulated */
@@ -97,6 +98,7 @@ struct tetraBurst {
     float offset;    /* Mean carrier offset of the last bursts, rad/symbol */
     uint32_t goodBursts;
     float lastLevel; /* Detector peak of the last burst, part of a clear one */
+    uint32_t eqResets; /* The equalizer left its range: started again */
 };
 
 /**
