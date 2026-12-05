@@ -375,6 +375,18 @@ if(C62_RICH_UI)
                                          CONFIG_UI_MACRO_STEP)
 endif()
 
+# Codec2-mod (split-no-doubles), the M17 speech codec: no allocations of
+# its own, the encoder or decoder state is allocated by the codec thread
+set(C62_CODEC2_MOD ${WEST_TOPDIR}/modules/lib/codec2-mod)
+if(NOT EXISTS ${C62_CODEC2_MOD}/src/codec2_mod.c)
+  message(FATAL_ERROR "Codec2-mod not found in ${C62_CODEC2_MOD}: run "
+                      "'west update --group-filter +csk6'")
+endif()
+file(GLOB C62_CODEC2_MOD_SRC ${C62_CODEC2_MOD}/src/*.c)
+target_sources(app PRIVATE ${C62_CODEC2_MOD_SRC})
+target_include_directories(app PRIVATE ${C62_CODEC2_MOD}/inc)
+target_compile_definitions(app PRIVATE CONFIG_CODEC2_MOD)
+
 message(STATUS "C62: wide RX ${C62_WIDE_RX}, TETRA ${C62_TETRA} "
                "(speech ${C62_TETRA_SPEECH}), DMR ${c62_dmr_status}, "
                "AM ${C62_AM}, ACARS ${C62_ACARS}, AIS ${C62_AIS}, FM radio ${C62_FM_BROADCAST}, spectrum ${C62_SPECTRUM}, rich UI ${C62_RICH_UI}, "
