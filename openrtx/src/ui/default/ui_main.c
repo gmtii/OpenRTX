@@ -451,7 +451,7 @@ static void _ui_drawDmrLine1(void)
 static bool _ui_callShown(void)
 {
 #ifdef CONFIG_M17
-    rtxStatus_t status = rtx_getCurrentStatus();
+    rtxStatus_t status = *rtx_getStatus();
     if ((status.opMode == OPMODE_M17) && status.lsfOk)
         return true;
 #endif
@@ -478,6 +478,7 @@ static bool _ui_callShown(void)
 #endif
     return false;
 }
+#include "core/messages.h"
 
 void _ui_drawMainBackground()
 {
@@ -516,9 +517,15 @@ void _ui_drawMainTop(ui_state_t * ui_state)
         color_white,"%d%%", last_state.charge);
     }
 #endif
+    point_t icon_pos = layout.top_pos;
     if (ui_state->input_locked == true)
-      gfx_drawSymbol(layout.top_pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
-                     color_white, SYMBOL_LOCK);
+      icon_pos = gfx_drawSymbol(icon_pos, layout.top_symbol_size,
+                                TEXT_ALIGN_LEFT, color_white, SYMBOL_LOCK);
+#ifdef CONFIG_MESSAGES
+    if (messages_countUnread() > 0)
+      gfx_drawSymbol(icon_pos, layout.top_symbol_size, TEXT_ALIGN_LEFT,
+                     color_white, SYMBOL_MAIL);
+#endif
 }
 
 void _ui_drawBankChannel()
@@ -598,7 +605,7 @@ void _ui_drawModeInfo(ui_state_t* ui_state)
         case OPMODE_M17:
         {
             // Print M17 Destination ID on line 3 of 3
-            rtxStatus_t rtxStatus = rtx_getCurrentStatus();
+            rtxStatus_t rtxStatus = *rtx_getStatus();
 
             if(rtxStatus.lsfOk)
             {
@@ -3260,7 +3267,7 @@ static void _ui_richTop(ui_state_t *ui_state, bool callShown)
                               true) + 3;
 
     // Receiver state: transmitting, signal heard, sync
-    rtxStatus_t rtx = rtx_getCurrentStatus();
+    rtxStatus_t rtx = *rtx_getStatus();
     if(rtx.opStatus == TX)
         x = _ui_richBadge(x, 2, 12, FONT_SIZE_6PT, "TX", rich_red, true);
     #ifdef CONFIG_TETRA
@@ -4396,7 +4403,7 @@ static void _ui_richNxdn(void)
  */
 static void _ui_richM17(ui_state_t *ui_state)
 {
-    rtxStatus_t rtx = rtx_getCurrentStatus();
+    rtxStatus_t rtx = *rtx_getStatus();
     const int16_t y = RICH_INFO_Y;
     const char *dst = ui_state->edit_mode ? ui_state->new_callsign
                     : (strnlen(rtx.destination_address, 10) == 0)

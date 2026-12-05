@@ -414,7 +414,7 @@ OpMode_DMR_RX::OpMode_DMR_RX()
 #ifdef CONFIG_DMR_TX
 bool OpMode_DMR_RX::txWanted(const rtxStatus_t *rtx)
 {
-    if (!platform_getPttStatus() || rtx->txDisable)
+    if (!platform_getPttStatus() || rtx->pttDisable)
         return false;
     if (state.dmr_settings.id == 0) {
         if (!txNoIdWarned)
@@ -545,7 +545,7 @@ void OpMode_DMR_RX::txUpdate(rtxStatus_t *rtx)
                dmr->tx_invert ? "inverted" : "normal");
     }
 
-    if (!txEnding && (!platform_getPttStatus() || rtx->txDisable)) {
+    if (!txEnding && (!platform_getPttStatus() || rtx->pttDisable)) {
         txEnding = true;
         txEndingAt = getTick();
     }

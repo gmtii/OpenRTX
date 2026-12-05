@@ -83,6 +83,7 @@
 #ifdef CONFIG_DMR_RX
 #include "protocols/DMR/dmr_track.h"
 #endif
+#include "core/messages.h"
 
 /* UI main screen functions, their implementation is in "ui_main.c" */
 extern void _ui_drawMainBackground();
@@ -144,6 +145,16 @@ extern bool _ui_spectrumUpdate(ui_state_t* ui_state);
 extern uint8_t _ui_spectrumPeak(ui_state_t* ui_state);
 #endif
 extern void _ui_reset_menu_anouncement_tracking();
+/* UI messages functions, their implementation is in "ui_messages.c" */
+#ifdef CONFIG_MESSAGES
+extern void _ui_drawMessagesList(ui_state_t *ui_state);
+extern void _ui_drawMessagesDetail(ui_state_t *ui_state);
+extern void _ui_drawMessagesCompose(ui_state_t *ui_state);
+extern void _ui_fsmMessagesList(ui_state_t *ui_state, kbd_msg_t msg);
+extern void _ui_fsmMessagesDetail(ui_state_t *ui_state, kbd_msg_t msg);
+extern void _ui_fsmMessagesCompose(ui_state_t *ui_state, kbd_msg_t msg);
+extern void _ui_endCompose(ui_state_t *ui_state);
+#endif
 // TODO: get these from ui strings / currentLanguage
 const char *menu_items[] =
 {
@@ -152,6 +163,9 @@ const char *menu_items[] =
     "Contacts",
 #ifdef CONFIG_GPS
     "GPS",
+#endif
+#ifdef CONFIG_MESSAGES
+    "Messages",
 #endif
     "Settings",
     "Info",
@@ -1055,7 +1069,7 @@ static freq_t _ui_spectrumMarker()
  */
 static void _ui_spectrumEnter(bool *sync_rtx)
 {
-    state.txDisable = true;
+    state.pttDisable = true;
     *sync_rtx = true;
     ui_state.spec_span = SPECTRUM_DEFAULT_SPAN;
     ui_state.spec_input = false;
@@ -2301,6 +2315,8 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     {
 #ifdef CONFIG_KNOB_ABSOLUTE // If the radio has an absolute position knob
         state.settings.sqlLevel = platform_getChSelector() - 1;
+        if(state.settings.sqlLevel > SLEVEL_MAX)
+            state.settings.sqlLevel = SLEVEL_MAX;
 #endif // CONFIG_KNOB_ABSOLUTE
         if(state.settings.sqlLevel > 0)
         {
@@ -2318,8 +2334,14 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     {
 #ifdef CONFIG_KNOB_ABSOLUTE
         state.settings.sqlLevel = platform_getChSelector() - 1;
+        if(state.settings.sqlLevel > SLEVEL_MAX)
+            state.settings.sqlLevel = SLEVEL_MAX;
 #endif
-        if(state.settings.sqlLevel < 15)
+        // Levels saved by older versions went up to 15
+        if(state.settings.sqlLevel > SLEVEL_MAX)
+            state.settings.sqlLevel = SLEVEL_MAX;
+
+        if(state.settings.sqlLevel < SLEVEL_MAX)
         {
             state.settings.sqlLevel += 1;
             *sync_rtx = true;
@@ -2362,7 +2384,7 @@ static void _ui_menuBack(uint8_t prev_state)
     }
 }
 
-static void _ui_textInputReset(char *buf, size_t bufSize)
+void _ui_textInputReset(char *buf, size_t bufSize)
 {
     ui_state.input_number = 0;
     ui_state.input_position = 0;
@@ -2372,7 +2394,7 @@ static void _ui_textInputReset(char *buf, size_t bufSize)
     buf[0] = '_';
 }
 
-static void _ui_textInputKeypad(char *buf, uint8_t max_len, kbd_msg_t msg,
+void _ui_textInputKeypad(char *buf, uint16_t max_len, kbd_msg_t msg,
                          bool callsign)
 {
     long long now = getTick();
@@ -2425,12 +2447,12 @@ static void _ui_textInputKeypad(char *buf, uint8_t max_len, kbd_msg_t msg,
     ui_state.last_keypress = now;
 }
 
-static void _ui_textInputConfirm(char *buf)
+void _ui_textInputConfirm(char *buf)
 {
     buf[ui_state.input_position + 1] = '\0';
 }
 
-static void _ui_textInputDel(char *buf)
+void _ui_textInputDel(char *buf)
 {
     // announce the char about to be backspaced.
     // Note this assumes editing callsign.
@@ -2931,6 +2953,12 @@ void ui_updateFSM(bool *sync_rtx)
 #if !defined(PLATFORM_TTWRPLUS)
     if ((!state.emergency) && (!txOngoing) && (state.charge <= 0))
     {
+#ifdef CONFIG_MESSAGES
+        /* Leaving compose for the low-battery screen must release the compose
+         * draft, keeping it allocated only while ui_screen == MESSAGES_COMPOSE. */
+        if (state.ui_screen == MESSAGES_COMPOSE)
+            _ui_endCompose(&ui_state);
+#endif
         state.ui_screen = LOW_BAT;
         if(event.type == EVENT_KBD && event.payload)
         {
@@ -3010,9 +3038,9 @@ void ui_updateFSM(bool *sync_rtx)
             case MAIN_VFO:
             {
                 // Enable Tx in MAIN_VFO mode
-                if (state.txDisable)
+                if (state.pttDisable)
                 {
-                    state.txDisable = false;
+                    state.pttDisable = false;
                     *sync_rtx = true;
                 }
 
@@ -3283,9 +3311,9 @@ void ui_updateFSM(bool *sync_rtx)
             // MEM screen
             case MAIN_MEM:
                 // Enable Tx in MAIN_MEM mode
-                if (state.txDisable)
+                if (state.pttDisable)
                 {
-                    state.txDisable = false;
+                    state.pttDisable = false;
                     *sync_rtx = true;
                 }
                 if (ui_state.input_locked)
@@ -3502,6 +3530,11 @@ void ui_updateFSM(bool *sync_rtx)
 #ifdef CONFIG_GPS
                         case M_GPS:
                             state.ui_screen = MENU_GPS;
+                            break;
+#endif
+#ifdef CONFIG_MESSAGES
+                        case M_MESSAGES:
+                            state.ui_screen = MESSAGES_LIST;
                             break;
 #endif
                         case M_SETTINGS:
@@ -4561,13 +4594,25 @@ void ui_updateFSM(bool *sync_rtx)
                     }
                 }
                 break;
+#ifdef CONFIG_MESSAGES
+            // Messages inbox list, detail view and compose form
+            case MESSAGES_LIST:
+                _ui_fsmMessagesList(&ui_state, msg);
+                break;
+            case MESSAGES_DETAIL:
+                _ui_fsmMessagesDetail(&ui_state, msg);
+                break;
+            case MESSAGES_COMPOSE:
+                _ui_fsmMessagesCompose(&ui_state, msg);
+                break;
+#endif
         }
 
         // Enable Tx only if in MAIN_VFO or MAIN_MEM states
         bool inMemOrVfo = (state.ui_screen == MAIN_VFO) || (state.ui_screen == MAIN_MEM);
-        if ((macro_menu == true) || ((inMemOrVfo == false) && (state.txDisable == false)))
+        if ((macro_menu == true) || ((inMemOrVfo == false) && (state.pttDisable == false)))
         {
-            state.txDisable = true;
+            state.pttDisable = true;
             *sync_rtx = true;
         }
         if (!f1Handled && (msg.keys & KEY_F1) && (state.settings.vpLevel > vpBeep))
@@ -4815,6 +4860,20 @@ bool ui_updateGUI()
         // Broadcast FM screen
         case FM_RADIO:
             _ui_drawFmRadio(&ui_state);
+            break;
+#endif
+#ifdef CONFIG_MESSAGES
+        // Messages inbox list view
+        case MESSAGES_LIST:
+            _ui_drawMessagesList(&ui_state);
+            break;
+        // Messages detail view
+        case MESSAGES_DETAIL:
+            _ui_drawMessagesDetail(&ui_state);
+            break;
+        // Messages compose screen
+        case MESSAGES_COMPOSE:
+            _ui_drawMessagesCompose(&ui_state);
             break;
 #endif
     }
