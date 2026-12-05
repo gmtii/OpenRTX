@@ -143,6 +143,7 @@ extern void _ui_drawFmRadio(ui_state_t* ui_state);
 #endif
 extern bool _ui_spectrumUpdate(ui_state_t* ui_state);
 extern uint8_t _ui_spectrumPeak(ui_state_t* ui_state);
+extern uint8_t _ui_spectrumNextPeak(ui_state_t* ui_state, int dir);
 #endif
 extern void _ui_reset_menu_anouncement_tracking();
 /* UI messages functions, their implementation is in "ui_messages.c" */
@@ -1198,6 +1199,16 @@ static void _ui_fsm_spectrum(kbd_msg_t msg, bool *sync_rtx)
     else if(msg.keys & KEY_0)
     {
         ui_state.spec_marker = _ui_spectrumPeak(&ui_state);
+    }
+    else if(msg.keys & KEY_1)
+    {
+        // The next signal peak to the left
+        ui_state.spec_marker = _ui_spectrumNextPeak(&ui_state, -1);
+    }
+    else if(msg.keys & KEY_3)
+    {
+        // The next signal peak to the right
+        ui_state.spec_marker = _ui_spectrumNextPeak(&ui_state, +1);
     }
     else if(msg.keys & KEY_ENTER)
     {

@@ -2725,6 +2725,43 @@ uint8_t _ui_spectrumPeak(ui_state_t *ui_state)
     return peak;
 }
 
+/* A signal stands this far above the bottom of the scale, dB */
+#define SPECTRUM_SIGNAL_DB 6
+
+/*
+ * The signal peaks are the strongest point of each run of points at least
+ * SPECTRUM_SIGNAL_DB above the bottom of the scale: the nearest one past
+ * the marker, right (dir > 0) or left, or the marker if there is none.
+ */
+uint8_t _ui_spectrumNextPeak(ui_state_t *ui_state, int dir)
+{
+    const uint8_t marker = ui_state->spec_marker;
+    if (ui_state->spec_sweeps == 0)
+        return marker;
+
+    const rssi_t threshold = spec_floor + SPECTRUM_SIGNAL_DB;
+    int found = -1;
+    int peak = -1;
+    for (int i = 0; i <= SPECTRUM_POINTS; i++) {
+        bool signal = (i < SPECTRUM_POINTS) && (spec_rssi[i] >= threshold);
+        if (signal) {
+            if ((peak < 0) || (spec_rssi[i] > spec_rssi[peak]))
+                peak = i;
+            continue;
+        }
+        if (peak < 0)
+            continue;
+
+        // End of a run: its peak
+        if ((dir > 0) && (peak > marker))
+            return peak;
+        if ((dir < 0) && (peak < marker))
+            found = peak;
+        peak = -1;
+    }
+    return (found >= 0) ? found : marker;
+}
+
 /**
  * Print a frequency in MHz, with as many decimals as the step needs.
  */
@@ -2848,7 +2885,7 @@ void _ui_drawSpectrum(ui_state_t *ui_state)
     y += fh + 2;
     gfx_print((point_t){ 0, y }, font, TEXT_ALIGN_CENTER, info_grey,
               ui_state->spec_input ? "ENTER:go ESC:cancel"
-                                   : "PTT:VFO 0:pk *+ #- 5:f");
+                                   : "PTT:VFO 0/1/3:pk *+ #- 5:f");
 }
 #endif
 
