@@ -166,7 +166,10 @@ enum displayItems
 #endif
     D_TIMER,
     D_BATTERY,
-    D_RX_WAKE
+    D_RX_WAKE,
+#ifdef CONFIG_DISPLAY_THEME
+    D_THEME,
+#endif
 };
 
 #ifdef CONFIG_GPS
@@ -440,6 +443,9 @@ extern bool    macro_latched;
 extern const char *menu_items[];
 extern const char *settings_items[];
 extern const char *display_items[];
+#ifdef CONFIG_DISPLAY_THEME
+extern const char *display_theme_values[];
+#endif
 extern const char *settings_gps_items[];
 extern const char *settings_radio_items[];
 extern const char *settings_m17_items[];

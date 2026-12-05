@@ -206,8 +206,21 @@ const char *display_items[] =
 #endif
     "Timer",
     "Battery Icon",
-    "RX Wake"
+    "RX Wake",
+#ifdef CONFIG_DISPLAY_THEME
+    "Theme",
+#endif
 };
+
+#ifdef CONFIG_DISPLAY_THEME
+// Values of Settings > Display > Theme, enum gfxTheme
+const char *display_theme_values[] =
+{
+    "Normal",
+    "Night",
+    "Sun",
+};
+#endif
 
 #ifdef CONFIG_GPS
 const char *settings_gps_items[] =
@@ -853,14 +866,40 @@ static void _ui_fsm_insertVFONumber(kbd_msg_t msg, bool *sync_rtx)
 #ifdef CONFIG_SCREEN_BRIGHTNESS
 static void _ui_changeBrightness(int variation)
 {
-    state.settings.brightness += variation;
+    // The brightness of the screen theme in use
+    uint8_t *brightness = state_brightness();
+    *brightness += variation;
 
     // Max value for brightness is 100, min value is set to 5 to avoid complete
     //  display shutdown.
-    if(state.settings.brightness > 100) state.settings.brightness = 100;
-    if(state.settings.brightness < 5)   state.settings.brightness = 5;
+    if(*brightness > 100) *brightness = 100;
+    if(*brightness < 5)   *brightness = 5;
 
-    display_setBacklightLevel(state.settings.brightness);
+    display_setBacklightLevel(*brightness);
+}
+#endif
+
+#ifdef CONFIG_DISPLAY_THEME
+/**
+ * Switch the screen theme: its colours and its backlight level, the night
+ * one as last set, the sun one at 100.
+ */
+static void _ui_setTheme(uint8_t theme)
+{
+    state.settings.displayTheme = theme;
+    if(theme == GFX_THEME_SUN)
+        state.sun_brightness = 100;
+    gfx_setTheme(theme);
+    display_setBacklightLevel(*state_brightness());
+    redraw_needed = true;
+}
+
+/**
+ * Next screen theme: normal, night, sun.
+ */
+static void _ui_nextTheme(void)
+{
+    _ui_setTheme((state.settings.displayTheme + 1) % 3);
 }
 #endif
 
@@ -994,7 +1033,7 @@ static bool _ui_exitStandby(long long now)
 
     standby = false;
     redraw_needed = true;
-    display_setBacklightLevel(state.settings.brightness);
+    display_setBacklightLevel(*state_brightness());
 
     return true;
 }
@@ -2265,12 +2304,12 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
         case 7:
             _ui_changeBrightness(-5);
             vp_announceSettingsInt(&currentLanguage->brightness, queueFlags,
-                                   state.settings.brightness);
+                                   *state_brightness());
             break;
         case 8:
             _ui_changeBrightness(+5);
             vp_announceSettingsInt(&currentLanguage->brightness, queueFlags,
-                                   state.settings.brightness);
+                                   *state_brightness());
             break;
 #endif
         case 9:
@@ -2292,6 +2331,12 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
     if((msg.keys & KEY_HASH) && (state.ui_screen == MAIN_VFO
                                  || state.ui_screen == MAIN_MEM))
         _ui_fmRadioEnter();
+#endif
+
+#if defined(CONFIG_DISPLAY_THEME) && !defined(CONFIG_UI_NO_KEYBOARD)
+    // Screen theme: normal, night, sun
+    if((msg.keys & KEY_ENTER) && !msg.long_press)
+        _ui_nextTheme();
 #endif
 
 #ifdef CONFIG_UI_FLASHLIGHT
@@ -3891,7 +3936,7 @@ void ui_updateFSM(bool *sync_rtx)
                         case D_BRIGHTNESS:
                             _ui_changeBrightness(-5);
                             vp_announceSettingsInt(&currentLanguage->brightness, queueFlags,
-                                                   state.settings.brightness);
+                                                   *state_brightness());
                             break;
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
@@ -3911,6 +3956,11 @@ void ui_updateFSM(bool *sync_rtx)
                         case D_RX_WAKE:
                             state.settings.noRxWake = !state.settings.noRxWake;
                             break;
+#ifdef CONFIG_DISPLAY_THEME
+                        case D_THEME:
+                            _ui_setTheme((state.settings.displayTheme + 2) % 3);
+                            break;
+#endif
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;
                     }
@@ -3924,7 +3974,7 @@ void ui_updateFSM(bool *sync_rtx)
                         case D_BRIGHTNESS:
                             _ui_changeBrightness(+5);
                             vp_announceSettingsInt(&currentLanguage->brightness, queueFlags,
-                                                   state.settings.brightness);
+                                                   *state_brightness());
                             break;
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
@@ -3944,6 +3994,11 @@ void ui_updateFSM(bool *sync_rtx)
                         case D_RX_WAKE:
                             state.settings.noRxWake = !state.settings.noRxWake;
                             break;
+#ifdef CONFIG_DISPLAY_THEME
+                        case D_THEME:
+                            _ui_nextTheme();
+                            break;
+#endif
                         default:
                             state.ui_screen = SETTINGS_DISPLAY;
                     }
@@ -4585,6 +4640,9 @@ void ui_updateFSM(bool *sync_rtx)
                     {
                         ui_state.edit_mode = false;
                         state_resetSettingsAndVfo();
+#ifdef CONFIG_DISPLAY_THEME
+                        _ui_setTheme(state.settings.displayTheme);
+#endif
                         _ui_menuBack(MENU_SETTINGS);
                     }
                     else if(msg.keys & KEY_ESC)

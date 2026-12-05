@@ -286,7 +286,8 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
     {
 #ifdef CONFIG_SCREEN_BRIGHTNESS
         case D_BRIGHTNESS:
-            value = last_state.settings.brightness;
+            // The brightness of the screen theme in use
+            value = *state_brightness();
             break;
 #endif
 #ifdef CONFIG_SCREEN_CONTRAST
@@ -310,6 +311,12 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
                      currentLanguage->off :
                      currentLanguage->on);
             return 0;
+#ifdef CONFIG_DISPLAY_THEME
+        case D_THEME:
+            sniprintf(buf, max_len, "%s",
+                     display_theme_values[last_state.settings.displayTheme % 3]);
+            return 0;
+#endif
     }
     sniprintf(buf, max_len, "%d", value);
     return 0;
@@ -1838,7 +1845,7 @@ bool _ui_drawMacroMenu(ui_state_t* ui_state)
               color_white, "  B-");
     gfx_print(layout.line3_large_pos, layout.top_font, TEXT_ALIGN_LEFT,
               color_white, "       %5d",
-              state.settings.brightness);
+              *state_brightness());
 #endif
 
 #if defined(CONFIG_UI_NO_KEYBOARD)
