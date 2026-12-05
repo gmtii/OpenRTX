@@ -62,7 +62,8 @@ typedef struct
             tetraTonesOff   : 1,  // TETRA call tones off
             tetraLipHide    : 1,  // TETRA LIP messages without position hidden
             txInhibit       : 1,  // No transmission at all
-            tetraUlTrack    : 1;  // TETRA uplink: tracking demodulator
+            tetraUlTrack    : 1,  // TETRA uplink: tracking demodulator
+            displayTheme    : 2;  // Screen colours, enum gfxTheme
     char    M17_meta_text[53];    // M17 Meta Text to send
 }
 __attribute__((packed)) settings_t;
@@ -97,6 +98,7 @@ static const settings_t default_settings =
     0,                            // TETRA LIP requests shown
     0,                            // Transmission allowed
     0,                            // TETRA uplink: burst demodulator
+    0,                            // Normal screen colours
     "OpenRTX",                   // Default M17 meta text
 };
 

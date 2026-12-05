@@ -33,6 +33,11 @@ extern "C" {
 /* Screen has adjustable brightness */
 #define CONFIG_SCREEN_BRIGHTNESS
 
+/* Night (red) and sun (inverted grey) screen themes; the night one starts
+ * at this backlight level */
+#define CONFIG_DISPLAY_THEME
+#define DISPLAY_NIGHT_BRIGHTNESS 15
+
 /* Battery type */
 #define CONFIG_BAT_LIION
 #define CONFIG_BAT_NCELLS 2

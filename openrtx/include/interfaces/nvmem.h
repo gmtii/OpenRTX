@@ -284,6 +284,25 @@ int nvm_readQthGrid(char *grid);
 int nvm_writeQthGrid(const char *grid);
 #endif
 
+#ifdef CONFIG_DISPLAY_THEME
+/**
+ * Read the backlight level of the night screen theme, kept apart from the
+ * settings so that their layout stays.
+ *
+ * @param level: the level, 5 to 100.
+ * @return 0 on success, -1 if none is stored.
+ */
+int nvm_readNightBrightness(uint8_t *level);
+
+/**
+ * Write the backlight level of the night screen theme, if it changed.
+ *
+ * @param level: the level, 5 to 100.
+ * @return 0 on success, -1 on failure.
+ */
+int nvm_writeNightBrightness(uint8_t level);
+#endif
+
 #ifdef CONFIG_TETRA
 /**
  * Read the TETRA group filter and group priority

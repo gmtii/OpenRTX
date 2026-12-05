@@ -57,6 +57,10 @@ typedef struct {
 #ifdef CONFIG_QTH_GRID
     char qth_grid[8]; // Own Maidenhead locator, 4 or 6 characters, or ""
 #endif
+#ifdef CONFIG_DISPLAY_THEME
+    uint8_t night_brightness; // Backlight in the night theme, saved
+    uint8_t sun_brightness;   // Backlight in the sun theme, 100 when set
+#endif
 #ifdef CONFIG_TETRA
     char tetra_filter[16]; // TETRA group filter: prefixes, "" for none
     char tetra_prio[16];   // TETRA group priority: prefixes, "" for none
@@ -118,6 +122,15 @@ void state_task();
  * Reset the fields of radio state containing user settings and VFO channel.
  */
 void state_resetSettingsAndVfo();
+
+/**
+ * The backlight level of the screen theme in use (settings.displayTheme):
+ * the brightness setting, or the one of the night or sun theme. Changing
+ * the brightness changes the one this points to.
+ *
+ * @return the level, 0 to 100.
+ */
+uint8_t *state_brightness();
 
 #ifdef __cplusplus
 } // extern "C"

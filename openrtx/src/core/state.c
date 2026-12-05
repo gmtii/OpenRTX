@@ -18,6 +18,7 @@
 #ifdef CONFIG_NVM_SAVE_ON_CHANGE
 #include "core/crc.h"
 #endif
+#include "core/graphics.h"
 
 state_t state;
 pthread_mutex_t state_mutex;
@@ -67,6 +68,11 @@ void state_init()
         strncpy(state.qth_grid, CONFIG_QTH_GRID, sizeof(state.qth_grid) - 1);
         state.qth_grid[sizeof(state.qth_grid) - 1] = '\0';
     }
+#endif
+#ifdef CONFIG_DISPLAY_THEME
+    if (nvm_readNightBrightness(&state.night_brightness) < 0)
+        state.night_brightness = DISPLAY_NIGHT_BRIGHTNESS;
+    state.sun_brightness = 100;
 #endif
 #ifdef CONFIG_TETRA
     if (nvm_readTetraFilter(state.tetra_filter, state.tetra_prio) < 0) {
@@ -119,6 +125,9 @@ void state_terminate()
 #ifdef CONFIG_QTH_GRID
     nvm_writeQthGrid(state.qth_grid);
 #endif
+#ifdef CONFIG_DISPLAY_THEME
+    nvm_writeNightBrightness(state.night_brightness);
+#endif
 #ifdef CONFIG_TETRA
     nvm_writeTetraFilter(state.tetra_filter, state.tetra_prio);
 #endif
@@ -168,6 +177,9 @@ static void saveOnChange()
     char qth[sizeof(state.qth_grid)];
     memcpy(qth, state.qth_grid, sizeof(qth));
 #endif
+#ifdef CONFIG_DISPLAY_THEME
+    uint8_t night = state.night_brightness;
+#endif
 #ifdef CONFIG_TETRA
     char tfilt[sizeof(state.tetra_filter)];
     char tprio[sizeof(state.tetra_prio)];
@@ -193,6 +205,9 @@ static void saveOnChange()
 #endif
 #ifdef CONFIG_QTH_GRID
     crc ^= (uint32_t)crc_ccitt(qth, sizeof(qth)) * 3266489917u;
+#endif
+#ifdef CONFIG_DISPLAY_THEME
+    crc ^= ((uint32_t)night + 1) * 374761393u;
 #endif
 #ifdef CONFIG_TETRA
     crc ^= (uint32_t)crc_ccitt(tfilt, sizeof(tfilt)) * 668265263u;
@@ -229,6 +244,10 @@ static void saveOnChange()
 #ifdef CONFIG_QTH_GRID
     if (ret == 0)
         ret = nvm_writeQthGrid(qth);
+#endif
+#ifdef CONFIG_DISPLAY_THEME
+    if (ret == 0)
+        ret = nvm_writeNightBrightness(night);
 #endif
 #ifdef CONFIG_TETRA
     if (ret == 0)
@@ -299,4 +318,19 @@ void state_resetSettingsAndVfo()
 #ifdef CONFIG_DMR_TX
     state.dmr_settings = default_dmr_settings;
 #endif
+}
+
+uint8_t *state_brightness()
+{
+#ifdef CONFIG_DISPLAY_THEME
+    switch (state.settings.displayTheme) {
+        case GFX_THEME_NIGHT:
+            return &state.night_brightness;
+        case GFX_THEME_SUN:
+            return &state.sun_brightness;
+        default:
+            break;
+    }
+#endif
+    return &state.settings.brightness;
 }

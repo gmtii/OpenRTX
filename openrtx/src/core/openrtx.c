@@ -33,6 +33,7 @@ void openrtx_init()
     state_init();       // Initialize radio state
 
     gfx_init();         // Initialize display and graphics driver
+    gfx_setTheme(state.settings.displayTheme);
     kbd_init();         // Initialize keyboard driver
     ui_init();          // Initialize user interface
     vp_init();          // Initialize voice prompts
@@ -61,7 +62,7 @@ void openrtx_init()
     ui_drawSplashScreen();
     gfx_render();
     sleepFor(0u, 30u);
-    display_setBacklightLevel(state.settings.brightness);
+    display_setBacklightLevel(*state_brightness());
 }
 
 void *openrtx_run(void *arg)

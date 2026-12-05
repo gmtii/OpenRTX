@@ -56,6 +56,9 @@
 #define TFILT_SIZE (2 * TFILT_PART)
 #define TFILT_ADDR (0x7000 + TFILT_PART)
 #endif
+#ifdef CONFIG_DISPLAY_THEME
+#define NIGHT_ADDR (0x8000 + sizeof(uint8_t))
+#endif
 
 /*
  * The flash takes writes in whole blocks of WRITE_BLOCK bytes: records are
@@ -492,6 +495,51 @@ int nvm_writeQthGrid(const char *grid)
         qthKnown = true;
     }
     printk("NVM: saved the locator \"%s\" (%d)\n", rec, ret);
+    return ret;
+}
+#endif
+
+#ifdef CONFIG_DISPLAY_THEME
+union nightRecord {
+    uint8_t level;
+    uint8_t raw[PADDED(sizeof(uint8_t))];
+};
+
+static uint8_t nightStored;
+static bool nightKnown;
+
+int nvm_readNightBrightness(uint8_t *level)
+{
+    if (!ready)
+        return -1;
+
+    union nightRecord rec = { 0 };
+    if (nvm_read(1, 0, NIGHT_ADDR, rec.raw, sizeof(rec.raw)) < 0)
+        return -1;
+    if ((rec.level < 5) || (rec.level > 100))
+        return -1;
+    *level = rec.level;
+    nightStored = rec.level;
+    nightKnown = true;
+    return 0;
+}
+
+int nvm_writeNightBrightness(uint8_t level)
+{
+    if (!ready)
+        return -1;
+    if (nightKnown && (level == nightStored))
+        return 0;
+
+    union nightRecord rec;
+    memset(&rec, 0, sizeof(rec));
+    rec.level = level;
+    int ret = nvm_write(1, 0, NIGHT_ADDR, rec.raw, sizeof(rec.raw));
+    if (ret == 0) {
+        nightStored = level;
+        nightKnown = true;
+    }
+    printk("NVM: saved the night brightness %u (%d)\n", level, ret);
     return ret;
 }
 #endif
