@@ -534,11 +534,23 @@ some radios put in the voice. Each radio's latest LRRP fix is kept, up to
 - On the main screen the latest fix shows when no call is (`GPS 2145678
   IL18qd 3m`, the alias in place of the ID when one was heard), and a
   talker's locator after the slot during a call (`TS1 IL18qd`).
-- **\*** opens the station page: alias and ID, Maidenhead locator,
-  latitude and longitude, distance and bearing from the own QTH, speed and
-  heading when sent, number of reports and age. **UP**/**DOWN** go through
-  the radios, latest fix first; **ENTER** shows them on the radar (below);
-  **\*** or **ESC** close it.
+- **\*** steps through two pages and back to the main screen; on a memory
+  **1** and **2** go straight to them, **3** to the radar, **0** back.
+- Page 1, reception: the stream (`Repeater, Tier II`, or the trunked network
+  its CSBKs tell: `Tier III`, `Capacity Plus`, `Connect Plus`, `Hytera`;
+  `Direct mode TDMA`; `Simplex (MS)`) and the colour code; for each
+  timeslot its activity, `TG` or `ID` called, the flags of the call
+  (`emg`, `enc`, `bcast`, priority `p1`..`p3`) and the age, then the talker,
+  its alias and the LC feature set (`fid10` Motorola, `fid68` Hytera); the
+  deviation and frequency offset in Hz and the blocks lost; frames valid of
+  all and embedded LCs good of all; the CSBKs heard with the last one's
+  opcode and feature set, and the LRRP reports of the data packets.
+  **ESC** goes back.
+- Page 2, stations: alias and ID, Maidenhead locator, latitude and
+  longitude, distance and bearing from the own QTH, speed and heading when
+  sent, number of reports and age. **UP**/**DOWN** go through the radios,
+  latest fix first; **ENTER** shows them on the radar (below); **ESC**
+  closes it.
 
 The reports are printed on the console too.
 
