@@ -1366,16 +1366,160 @@ static void _ui_dmrCoord(char *buf, size_t len, float v, char pos, char neg)
 }
 
 /**
- * DMR station page, in place of the VFO or memory screen: one station heard
- * with an LRRP position, whole, UP and DOWN to go through them, the latest
- * fix first.
+ * One timeslot on the DMR reception page, on two lines: activity, called
+ * party, flags and age; then the talker.
+ */
+static void _ui_dmrInfoSlot(point_t *pos, int16_t step, const char *name,
+                            const dmr_slot_info_t *si, uint32_t now)
+{
+    static const char *const act[] = { "-", "Idle", "Voice", "Data",
+                                       "CSBK" };
+    const fontSize_t font = FONT_SIZE_6PT;
+    const bool heard = si->activity != DMR_ACT_NONE;
+    char line[48];
+    int o = sniprintf(line, sizeof(line), "%s %s", name,
+                      act[si->activity <= DMR_ACT_CSBK ? si->activity : 0]);
+    if(si->ids_valid)
+    {
+        o += sniprintf(line + o, sizeof(line) - o, " %s%lu",
+                       si->group ? "TG " : "ID ", (unsigned long)si->dst);
+        const uint8_t so = si->svc_opts;
+        if(so & 0x80)
+            o += sniprintf(line + o, sizeof(line) - o, " emg");
+        if(so & 0x40)
+            o += sniprintf(line + o, sizeof(line) - o, " enc");
+        if(so & 0x08)
+            o += sniprintf(line + o, sizeof(line) - o, " bcast");
+        if(so & 0x03)
+            o += sniprintf(line + o, sizeof(line) - o, " p%u", so & 0x03);
+    }
+    color_t c = (si->activity == DMR_ACT_VOICE) ? yellow_fab413
+                                               : (heard ? color_white
+                                                        : info_grey);
+    gfx_print(*pos, font, TEXT_ALIGN_LEFT, c, "%s", line);
+    if(heard)
+    {
+        char ago[8];
+        uint32_t s = (now - si->last_ms) / 1000;
+        if(s < 60)
+            sniprintf(ago, sizeof(ago), "%lus", (unsigned long)s);
+        else
+            sniprintf(ago, sizeof(ago), "%lum", (unsigned long)(s / 60));
+        gfx_print(*pos, font, TEXT_ALIGN_RIGHT, info_grey, "%s", ago);
+    }
+    pos->y += step;
+
+    // The talker, its alias; the manufacturer of the call's LC
+    if(si->ids_valid)
+    {
+        o = sniprintf(line, sizeof(line), "  %lu", (unsigned long)si->src);
+        if(si->alias[0] != '\0')
+            o += sniprintf(line + o, sizeof(line) - o, " %.10s", si->alias);
+        if(si->lc_fid != 0)
+            sniprintf(line + o, sizeof(line) - o, " fid%02X", si->lc_fid);
+        gfx_print(*pos, font, TEXT_ALIGN_LEFT, color_white, "%s", line);
+    }
+    pos->y += step;
+}
+
+/**
+ * DMR reception page: the kind of stream and network, both timeslots, the
+ * demodulator and the decoding figures.
+ */
+static void _ui_drawDmrRxPage(void)
+{
+    static const char *const nets[] = { "", "Tier III", "Capacity Plus",
+                                        "Connect Plus", "Hytera" };
+    dmr_demod_status_t ds;
+    dmr_proto_stats_t st;
+    dmr_slot_info_t si[2];
+    dmr_demod_get_status(&ds);
+    dmr_proto_get_stats(&st);
+    for(int i = 0; i < 2; i++)
+        dmr_proto_get_slot(i, &si[i]);
+    const bool ms = dmr_proto_is_ms_mode();
+    const dmr_net_t net = dmr_proto_network();
+
+    const fontSize_t font = FONT_SIZE_6PT;
+    const int16_t step = gfx_getFontHeight(font) + 2;
+    point_t pos = { layout.horizontal_pad, layout.top_h + step };
+
+    // The stream: repeater (conventional unless the CSBKs tell a trunked
+    // network), direct mode TDMA or simplex, and its colour code
+    int cc = (si[0].cc >= 0) ? si[0].cc : si[1].cc;
+    const char *kind;
+    if(!_ui_dmrLocked(&ds))
+        kind = "Searching";
+    else if(ds.bs)
+        kind = (net != DMR_NET_UNKNOWN) ? nets[net] : "Repeater, Tier II";
+    else if(ms)
+        kind = "Simplex (MS)";
+    else
+        kind = "Direct mode TDMA";
+    if(cc >= 0 && _ui_dmrLocked(&ds))
+        gfx_print(pos, font, TEXT_ALIGN_LEFT, yellow_fab413, "%s  CC%d",
+                  kind, cc);
+    else
+        gfx_print(pos, font, TEXT_ALIGN_LEFT, yellow_fab413, "%s", kind);
+    pos.y += step;
+
+    // The timeslots: one channel only from an MS
+    if(ms)
+    {
+        _ui_dmrInfoSlot(&pos, step, "MS", &si[0], ds.now_ms);
+    }
+    else
+    {
+        _ui_dmrInfoSlot(&pos, step, "TS1", &si[0], ds.now_ms);
+        _ui_dmrInfoSlot(&pos, step, "TS2", &si[1], ds.now_ms);
+    }
+
+    // Demodulator, then decoding: three short lines, the screen's width
+    gfx_print(pos, font, TEXT_ALIGN_LEFT, color_white,
+              "Dev %d off %+d lost %lu%s", (int)ds.level, (int)ds.dc,
+              (unsigned long)ds.overruns, ds.inverted ? " inv" : "");
+    pos.y += step;
+    gfx_print(pos, font, TEXT_ALIGN_LEFT, color_white,
+              "Fr %lu/%lu emb %lu/%lu", (unsigned long)st.frames_valid,
+              (unsigned long)st.frames, (unsigned long)st.emb_lc_ok,
+              (unsigned long)(st.emb_lc_ok + st.emb_lc_bad));
+    pos.y += step;
+
+    // The last CSBK of a timeslot heard: opcode / feature set
+    const dmr_slot_info_t *cs = (si[1].csbk_op >= 0
+                                 && (si[0].csbk_op < 0
+                                     || si[1].last_ms > si[0].last_ms))
+                              ? &si[1] : &si[0];
+    char op[8] = "";
+    if(cs->csbk_op >= 0)
+        sniprintf(op, sizeof(op), " %02X/%02X", cs->csbk_op, cs->csbk_fid);
+    gfx_print(pos, font, TEXT_ALIGN_LEFT, color_white,
+              "CSBK %lu%s LRRP %lu/%lu", (unsigned long)st.csbk, op,
+              (unsigned long)st.lrrp, (unsigned long)st.data_packets);
+}
+
+/**
+ * DMR pages, in place of the VFO or memory screen. Reception: see
+ * _ui_drawDmrRxPage(). Stations: one station heard with an LRRP position,
+ * whole, UP and DOWN to go through them, the latest fix first.
  *
- * @return true if it was drawn.
+ * @return true if one was drawn.
  */
 static bool _ui_drawDmrPage(ui_state_t *ui_state)
 {
-    if((last_state.channel.mode != OPMODE_DMR) || !ui_state->dmr_page)
+    if((last_state.channel.mode != OPMODE_DMR)
+       || (ui_state->dmr_page == DMR_PAGE_MAIN))
         return false;
+
+    _ui_drawMainTop(ui_state);
+    // Page number, the key that goes straight to it on a memory
+    gfx_print(layout.top_pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, info_grey,
+              "%u/%u", ui_state->dmr_page, DMR_PAGE_NUM - 1);
+    if(ui_state->dmr_page == DMR_PAGE_INFO)
+    {
+        _ui_drawDmrRxPage();
+        return true;
+    }
 
     static UI_BSS dmr_station_t list[DMR_TRACK_MAX];
     int n = dmr_track_get(list, DMR_TRACK_MAX);
@@ -1383,7 +1527,19 @@ static bool _ui_drawDmrPage(ui_state_t *ui_state)
     const int16_t step = 11;
     point_t pos = { layout.horizontal_pad, (int16_t)(layout.top_h + 11) };
 
-    _ui_drawMainTop(ui_state);
+    #ifdef CONFIG_QTH_GRID
+    // The radar, empty until a position comes: own QTH and range
+    if((n == 0) && ui_state->radar)
+    {
+        static const float ranges[UI_RADAR_RANGES] = { 2, 5, 10, 20, 50,
+                                                       100, 200 };
+        float range = _ui_drawRadar(NULL, 0, -1, ranges, UI_RADAR_RANGES,
+                                    ui_state->radar_range, 1.0f);
+        _ui_radarSide("LRRP", range, ui_state->radar_range, "km", -1, 0, "",
+                      0, 0, 0);
+        return true;
+    }
+    #endif
     if(n == 0)
     {
         gfx_print(pos, font, TEXT_ALIGN_LEFT, yellow_fab413, "LRRP");

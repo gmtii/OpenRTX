@@ -1636,9 +1636,10 @@ static bool _ui_fsm_aisPage(kbd_msg_t msg)
 
 #ifdef CONFIG_DMR_RX
 /**
- * DMR station page of the VFO and memory screens: * opens and closes it,
- * UP/DOWN go through the stations heard with a position, ENTER shows them
- * on a radar, ESC leaves it.
+ * DMR pages of the VFO and memory screens: * goes to the next one (main,
+ * reception, stations); on the stations page UP/DOWN go through the
+ * stations heard with a position and ENTER shows them on a radar; ESC
+ * leaves them.
  *
  * @return true if the key was taken.
  */
@@ -1647,25 +1648,49 @@ static bool _ui_fsm_dmrPage(kbd_msg_t msg)
     if(state.channel.mode != OPMODE_DMR)
         return false;
 
-    // On a memory, 1 opens the station page, 2 the radar, 0 leaves them
+    // On a memory, 1 opens the reception page, 2 the stations, 3 their
+    // radar, 0 leaves them
     if((state.ui_screen == MAIN_MEM) && input_isNumberPressed(msg))
     {
-        _ui_memStationPage(input_getPressedNumber(msg),
-                           &ui_state.dmr_page, &ui_state.dmr_sel);
+        const uint8_t key = input_getPressedNumber(msg);
+#ifdef CONFIG_QTH_GRID
+        const uint8_t last = DMR_PAGE_NUM; // The radar
+#else
+        const uint8_t last = DMR_PAGE_NUM - 1;
+#endif
+        if(key <= last)
+        {
+            ui_state.dmr_page = (key < DMR_PAGE_NUM) ? key
+                                                    : DMR_PAGE_STATIONS;
+#ifdef CONFIG_QTH_GRID
+            ui_state.radar = (key == DMR_PAGE_NUM);
+#endif
+            ui_state.dmr_sel = 0;
+        }
         return true;
     }
 
     if(msg.keys & KEY_STAR)
     {
-        ui_state.dmr_page = !ui_state.dmr_page;
+        ui_state.dmr_page = (ui_state.dmr_page + 1) % DMR_PAGE_NUM;
         ui_state.dmr_sel = 0;
 #ifdef CONFIG_QTH_GRID
         ui_state.radar = false;
 #endif
         return true;
     }
-    if(!ui_state.dmr_page)
+    if(ui_state.dmr_page == DMR_PAGE_MAIN)
         return false;
+
+    if(ui_state.dmr_page == DMR_PAGE_INFO)
+    {
+        if(msg.keys & KEY_ESC)
+        {
+            ui_state.dmr_page = DMR_PAGE_MAIN;
+            return true;
+        }
+        return false;
+    }
 
 #ifdef CONFIG_QTH_GRID
     // ENTER: radar or station; # on the radar: next range, after the
@@ -1697,7 +1722,7 @@ static bool _ui_fsm_dmrPage(kbd_msg_t msg)
     }
     if(msg.keys & KEY_ESC)
     {
-        ui_state.dmr_page = false;
+        ui_state.dmr_page = DMR_PAGE_MAIN;
         return true;
     }
     return false;

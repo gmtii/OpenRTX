@@ -67,6 +67,15 @@ enum uiScreen
     BOOT_PIN
 };
 
+/* DMR pages of the VFO screen */
+enum dmrPage
+{
+    DMR_PAGE_MAIN = 0,
+    DMR_PAGE_INFO,     // Reception: network, slots, demodulator, decoding
+    DMR_PAGE_STATIONS, // Stations heard with an LRRP position, radar
+    DMR_PAGE_NUM
+};
+
 /* TETRA pages of the VFO screen */
 enum tetraPage
 {
@@ -326,8 +335,9 @@ typedef struct ui_state_t
     uint8_t ais_sel;
 #endif
 #ifdef CONFIG_DMR_RX
-    // DMR station position page on the VFO screen (*), station shown
-    bool dmr_page;
+    // DMR pages on the VFO screen (*): DMR_PAGE_*, and the station shown
+    // on the position page
+    uint8_t dmr_page;
     uint8_t dmr_sel;
 #endif
 #if defined(CONFIG_AIS) || defined(CONFIG_DMR_RX) || defined(CONFIG_TETRA)
