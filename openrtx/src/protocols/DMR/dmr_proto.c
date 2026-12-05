@@ -62,6 +62,8 @@ static slot_state_t s_slot[2];
 static int s_last_slot;
 static bool s_last_bs; /* the last burst came from a repeater (with CACH) */
 static bool s_direct_family; /* last sync was a TDMA direct mode one */
+/* Kinds of network told by the CSBKs heard, bit (1 << dmr_net_t) */
+static uint8_t s_net_seen;
 static bool
     s_ms_mode; /* MS sourced stream (simplex / hotspot uplink): no timeslots */
 /* No voice reaches the vocoder until a burst has passed a polarity-sensitive
@@ -121,10 +123,12 @@ void dmr_proto_reset(void)
         s_slot[i].info.gps_speed_kmh = -1;
         s_slot[i].info.gps_dir = -1;
         s_slot[i].info.gps_alt_m = INT16_MIN;
+        s_slot[i].info.csbk_op = -1;
     }
     s_last_slot = 0;
     s_last_bs = false;
     s_direct_family = false;
+    s_net_seen = 0;
     s_ms_mode = false;
     s_proven = false;
     s_tact_disagree = 0;
@@ -344,6 +348,8 @@ static void apply_voice_lc(int slot_idx, const uint8_t bytes[9], uint32_t t_ms,
         st->info.gps_valid = false;
     }
     st->info.encrypted = (bytes[2] & 0x40u) != 0; /* service options: privacy */
+    st->info.lc_fid = bytes[1];
+    st->info.svc_opts = bytes[2];
     dmr_voice_set_encrypted(slot_idx, st->info.encrypted);
     st->info.ids_valid = true;
     st->info.group = group;
@@ -401,6 +407,60 @@ static void ta_render(slot_state_t *st, int slot_idx)
         printf_line("        TS%d talker alias \"%s\"", slot_label(slot_idx),
                     out);
     }
+}
+
+/*
+ * A CSBK passing its CRC: its opcode and feature set ID, and what kind of
+ * network they tell. ETSI TS 102 361-4 for the trunking ones; Tier II
+ * repeaters send preambles (0x3D), unit to unit requests and answers and
+ * BS activations, which tell nothing.
+ */
+static void csbk_seen(slot_state_t *st, const uint8_t *data)
+{
+    const unsigned op = dmr_bits_to_u32(&data[2], 6);
+    const unsigned fid = dmr_bits_to_u32(&data[8], 8);
+    st->info.csbk_op = (int16_t)op;
+    st->info.csbk_fid = (uint8_t)fid;
+
+    dmr_net_t net = DMR_NET_UNKNOWN;
+    if (fid == 0x10 && op == 0x3E) {
+        net = DMR_NET_CAPPLUS;
+    } else if (fid == 0x06) {
+        net = DMR_NET_CONPLUS;
+    } else if (fid == 0x68) {
+        net = DMR_NET_HYTERA;
+    } else if (fid == 0) {
+        switch (op) {
+            case 0x19: /* C_ALOHA */
+            case 0x1C: /* C_AHOY */
+            case 0x28: /* C_BCAST */
+            case 0x2E: /* P_CLEAR */
+            case 0x2F: /* P_PROTECT */
+            case 0x30: /* PV_GRANT */
+            case 0x31: /* TV_GRANT */
+            case 0x32: /* BTV_GRANT */
+            case 0x33: /* PD_GRANT */
+            case 0x34: /* TD_GRANT */
+                net = DMR_NET_TIER3;
+                break;
+            default:
+                break;
+        }
+    }
+    if (net != DMR_NET_UNKNOWN)
+        s_net_seen |= (uint8_t)(1u << net);
+}
+
+dmr_net_t dmr_proto_network(void)
+{
+    static const dmr_net_t order[] = { DMR_NET_CAPPLUS, DMR_NET_CONPLUS,
+                                       DMR_NET_HYTERA, DMR_NET_TIER3 };
+    const uint8_t seen = s_net_seen;
+    for (unsigned i = 0; i < sizeof(order) / sizeof(order[0]); i++) {
+        if (seen & (1u << order[i]))
+            return order[i];
+    }
+    return DMR_NET_UNKNOWN;
 }
 
 static void apply_emb_lc(int slot_idx, const uint8_t lc[72], uint32_t t_ms)
@@ -703,6 +763,7 @@ static int handle_data_burst(int slot_idx, const uint8_t bits[264],
                 uint16_t crc = (uint16_t)dmr_bits_to_u32(&data[80], 16);
                 if ((dmr_crc_ccitt(data, 80) ^ DMR_CRC_MASK_CSBK) == crc) {
                     s_stats.csbk++;
+                    csbk_seen(st, data);
                 }
             }
             st->info.activity = DMR_ACT_CSBK;

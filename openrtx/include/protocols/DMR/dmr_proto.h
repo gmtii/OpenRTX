@@ -87,7 +87,30 @@ typedef struct {
     int16_t gps_alt_m;      /* LRRP only, INT16_MIN unknown */
     uint32_t last_ms;       /* stream time of the last burst on this slot */
     uint32_t call_start_ms;
+    /* Voice LC: feature set ID (0 standard, 0x10 Motorola, 0x68 Hytera)
+     * and service options (0x80 emergency, 0x40 privacy, 0x08 broadcast,
+     * 0x04 open voice call mode, 0x03 priority) */
+    uint8_t lc_fid;
+    uint8_t svc_opts;
+    /* Last CSBK passing its CRC: opcode (-1 none) and feature set ID */
+    int16_t csbk_op;
+    uint8_t csbk_fid;
 } dmr_slot_info_t;
+
+/*
+ * What kind of network, from the CSBKs heard since the last reset, the
+ * most telling first: none of these on a repeater is a conventional one
+ * (Tier II).
+ */
+typedef enum {
+    DMR_NET_UNKNOWN = 0,
+    DMR_NET_TIER3,   /* ETSI trunking control (C_ALOHA, C_BCAST, grants) */
+    DMR_NET_CAPPLUS, /* Motorola Capacity Plus (FID 0x10, CSBKO 0x3E) */
+    DMR_NET_CONPLUS, /* Motorola Connect Plus (FID 0x06) */
+    DMR_NET_HYTERA,  /* Hytera CSBK (FID 0x68), as XPT */
+} dmr_net_t;
+
+dmr_net_t dmr_proto_network(void);
 
 /* Call log: one entry per (slot, src, dst) call, newest last. */
 #define DMR_LOG_LEN 12
