@@ -99,10 +99,18 @@ typedef struct {
 
 static uint8_t theme = GFX_THEME_NORMAL;
 
+/* Single-colour themes: the colour that full brightness is shown in */
+static const color_t themeTint[GFX_THEME_COUNT] = {
+    [GFX_THEME_NIGHT] = { 255, 0, 0, 255 },
+    [GFX_THEME_GREEN] = { 51, 255, 51, 255 },
+    [GFX_THEME_AMBER] = { 255, 176, 0, 255 },
+};
+
 /*
- * The colour as the theme shows it. Night: the luma (ITU-R BT.601 weights,
- * in 256ths) in the red channel only. Sun: the luma inverted, with the
- * contrast raised by half around mid-grey, for reading in sunlight.
+ * The colour as the theme shows it. Night, green and amber: the luma
+ * (ITU-R BT.601 weights, in 256ths) in the colour of the theme only. Sun:
+ * the luma inverted, with the contrast raised by half around mid-grey, for
+ * reading in sunlight.
  */
 static color_t _applyTheme(color_t color)
 {
@@ -110,10 +118,11 @@ static color_t _applyTheme(color_t color)
         return color;
 
     uint8_t luma = (color.r * 77 + color.g * 150 + color.b * 29) >> 8;
-    if (theme == GFX_THEME_NIGHT) {
-        color.r = luma;
-        color.g = 0;
-        color.b = 0;
+    if (theme != GFX_THEME_SUN) {
+        const color_t *tint = &themeTint[theme];
+        color.r = (luma * tint->r) / 255;
+        color.g = (luma * tint->g) / 255;
+        color.b = (luma * tint->b) / 255;
         return color;
     }
 

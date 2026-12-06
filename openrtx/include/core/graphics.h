@@ -94,6 +94,9 @@ enum gfxTheme {
     GFX_THEME_NORMAL = 0, ///< Colours as drawn.
     GFX_THEME_NIGHT,      ///< Brightness of each colour, in red only.
     GFX_THEME_SUN,        ///< Inverted grey scale: dark on a white screen.
+    GFX_THEME_GREEN,      ///< Brightness of each colour, in green, as an LCD.
+    GFX_THEME_AMBER,      ///< Brightness of each colour, in amber, as an LCD.
+    GFX_THEME_COUNT,      ///< Number of themes.
 };
 
 /**
