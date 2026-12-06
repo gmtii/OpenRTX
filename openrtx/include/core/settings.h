@@ -63,7 +63,7 @@ typedef struct
             tetraLipHide    : 1,  // TETRA LIP messages without position hidden
             txInhibit       : 1,  // No transmission at all
             tetraUlTrack    : 1,  // TETRA uplink: tracking demodulator
-            displayTheme    : 2;  // Screen colours, enum gfxTheme
+            displayTheme    : 3;  // Screen colours, enum gfxTheme
     char    M17_meta_text[53];    // M17 Meta Text to send
 }
 __attribute__((packed)) settings_t;

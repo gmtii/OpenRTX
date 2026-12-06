@@ -103,6 +103,10 @@ void state_init()
     if (state.settings.brightness > 100) {
         state.settings.brightness = 100;
     }
+
+    // A theme this firmware does not know: the normal one
+    if (state.settings.displayTheme >= GFX_THEME_COUNT)
+        state.settings.displayTheme = GFX_THEME_NORMAL;
 }
 
 void state_terminate()
