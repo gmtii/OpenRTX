@@ -314,7 +314,7 @@ int _ui_getDisplayValueName(char *buf, uint8_t max_len, uint8_t index)
 #ifdef CONFIG_DISPLAY_THEME
         case D_THEME:
             sniprintf(buf, max_len, "%s",
-                     display_theme_values[last_state.settings.displayTheme % 3]);
+                     display_theme_values[last_state.settings.displayTheme]);
             return 0;
 #endif
     }

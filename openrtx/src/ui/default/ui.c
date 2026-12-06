@@ -221,6 +221,18 @@ const char *display_theme_values[] =
     "Normal",
     "Night",
     "Sun",
+    "Green",
+    "Amber",
+};
+
+// Order in which the themes come, the single-colour ones together
+static const uint8_t display_theme_order[] =
+{
+    GFX_THEME_NORMAL,
+    GFX_THEME_NIGHT,
+    GFX_THEME_GREEN,
+    GFX_THEME_AMBER,
+    GFX_THEME_SUN,
 };
 #endif
 
@@ -897,11 +909,19 @@ static void _ui_setTheme(uint8_t theme)
 }
 
 /**
- * Next screen theme: normal, night, sun.
+ * Next screen theme, or the previous one (dir < 0): normal, night, green,
+ * amber, sun.
  */
-static void _ui_nextTheme(void)
+static void _ui_nextTheme(int dir)
 {
-    _ui_setTheme((state.settings.displayTheme + 1) % 3);
+    const size_t n = ARRAY_SIZE(display_theme_order);
+    size_t pos = 0;
+    while((pos < n - 1)
+          && (display_theme_order[pos] != state.settings.displayTheme))
+        pos++;
+
+    pos = (dir < 0) ? (pos + n - 1) % n : (pos + 1) % n;
+    _ui_setTheme(display_theme_order[pos]);
 }
 #endif
 
@@ -2500,9 +2520,9 @@ static void _ui_fsm_menuMacro(kbd_msg_t msg, bool *sync_rtx)
 #endif
 
 #if defined(CONFIG_DISPLAY_THEME) && !defined(CONFIG_UI_NO_KEYBOARD)
-    // Screen theme: normal, night, sun
+    // Screen theme: normal, night, green, amber, sun
     if((msg.keys & KEY_ENTER) && !msg.long_press)
-        _ui_nextTheme();
+        _ui_nextTheme(+1);
 #endif
 
 #ifdef CONFIG_UI_FLASHLIGHT
@@ -4132,7 +4152,7 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
 #ifdef CONFIG_DISPLAY_THEME
                         case D_THEME:
-                            _ui_setTheme((state.settings.displayTheme + 2) % 3);
+                            _ui_nextTheme(-1);
                             break;
 #endif
                         default:
@@ -4170,7 +4190,7 @@ void ui_updateFSM(bool *sync_rtx)
                             break;
 #ifdef CONFIG_DISPLAY_THEME
                         case D_THEME:
-                            _ui_nextTheme();
+                            _ui_nextTheme(+1);
                             break;
 #endif
                         default:
