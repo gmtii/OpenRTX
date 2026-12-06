@@ -2800,6 +2800,8 @@ static rssi_t spec_raw[RTX_SPECTRUM_MAX_POINTS];
 static rssi_t spec_rssi[RTX_SPECTRUM_MAX_POINTS];
 static int32_t spec_level[RTX_SPECTRUM_MAX_POINTS]; /* 1/16 dB */
 static rssi_t spec_floor; /* Bottom of the scale, moved only by 6 dB or more */
+/* The marker listened to (2) */
+static const color_t spec_listen_green = { 63, 191, 95, 255 };
 
 /*
  * Waterfall: the raw sweeps, newest first, in dBm. Rows of the screen are
@@ -2899,6 +2901,29 @@ uint8_t _ui_spectrumPeak(ui_state_t *ui_state)
     return peak;
 }
 
+/**
+ * Strongest point of the last sweep within some points of the marker, or the
+ * marker if there is no sweep yet.
+ */
+uint8_t _ui_spectrumPeakNear(ui_state_t *ui_state, uint8_t radius)
+{
+    const uint8_t marker = ui_state->spec_marker;
+    if (ui_state->spec_sweeps == 0)
+        return marker;
+
+    const int lo = (marker > radius) ? marker - radius : 0;
+    int hi = marker + radius;
+    if (hi > SPECTRUM_POINTS - 1)
+        hi = SPECTRUM_POINTS - 1;
+
+    uint8_t peak = marker;
+    for (int i = lo; i <= hi; i++) {
+        if (spec_rssi[i] > spec_rssi[peak])
+            peak = i;
+    }
+    return peak;
+}
+
 /* A signal stands this far above the bottom of the scale, dB */
 #define SPECTRUM_SIGNAL_DB 6
 
@@ -2982,13 +3007,16 @@ void _ui_drawSpectrum(ui_state_t *ui_state)
         gfx_print((point_t){ pad, y }, font, TEXT_ALIGN_RIGHT, color_white,
                   buf);
         freq_t span = step * SPECTRUM_POINTS;
-        if (span >= 1000000)
+        if (ui_state->spec_listen && !ui_state->spec_listen_wait)
+            snprintf(buf, sizeof(buf), "NFM");
+        else if (span >= 1000000)
             snprintf(buf, sizeof(buf), "%luM",
                      (unsigned long)(span / 1000000));
         else
             snprintf(buf, sizeof(buf), "%luk", (unsigned long)(span / 1000));
-        gfx_print((point_t){ 0, y }, font, TEXT_ALIGN_CENTER, yellow_fab413,
-                  buf);
+        color_t c = ui_state->spec_listen ? spec_listen_green :
+                                            yellow_fab413;
+        gfx_print((point_t){ 0, y }, font, TEXT_ALIGN_CENTER, c, buf);
     }
 
     // Graph area: the spectrum, then the waterfall under it
@@ -3025,6 +3053,11 @@ void _ui_drawSpectrum(ui_state_t *ui_state)
         }
         markerRssi = spec_rssi[ui_state->spec_marker];
     }
+    // Listening: the spectrum stays as swept, the level is the live one
+    const bool listening = ui_state->spec_listen
+                        && !ui_state->spec_listen_wait;
+    if (listening)
+        markerRssi = ui_state->spec_listen_rssi;
 
     // Waterfall: one row per sweep, the newest at the top
     const int16_t wfTop = bottom + 2;
@@ -3051,15 +3084,19 @@ void _ui_drawSpectrum(ui_state_t *ui_state)
     y = wfBottom + fh + 2;
     _ui_spectrumFreq(buf, sizeof(buf), marker, step);
     gfx_print((point_t){ pad, y }, font, TEXT_ALIGN_LEFT, yellow_fab413, buf);
-    if (ui_state->spec_sweeps > 0)
-        gfx_print((point_t){ pad, y }, font, TEXT_ALIGN_RIGHT, color_white,
-                  "%d dBm", (int)markerRssi);
+    if (listening || (ui_state->spec_sweeps > 0))
+        gfx_print((point_t){ pad, y }, font, TEXT_ALIGN_RIGHT,
+                  listening ? spec_listen_green : color_white, "%d dBm",
+                  (int)markerRssi);
 
     // Keys
+    const char *keys = "PTT:VFO 0/1/3:pk *+ #- 2:rx 5:f";
+    if (ui_state->spec_input)
+        keys = "ENTER:go ESC:cancel";
+    else if (ui_state->spec_listen)
+        keys = "2:back PTT:VFO 0/1/3:pk";
     y += fh + 2;
-    gfx_print((point_t){ 0, y }, font, TEXT_ALIGN_CENTER, info_grey,
-              ui_state->spec_input ? "ENTER:go ESC:cancel"
-                                   : "PTT:VFO 0/1/3:pk *+ #- 5:f");
+    gfx_print((point_t){ 0, y }, font, TEXT_ALIGN_CENTER, info_grey, keys);
 }
 #endif
 

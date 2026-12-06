@@ -144,6 +144,7 @@ extern void _ui_drawFmRadio(ui_state_t* ui_state);
 extern bool _ui_spectrumUpdate(ui_state_t* ui_state);
 extern uint8_t _ui_spectrumPeak(ui_state_t* ui_state);
 extern uint8_t _ui_spectrumNextPeak(ui_state_t* ui_state, int dir);
+extern uint8_t _ui_spectrumPeakNear(ui_state_t* ui_state, uint8_t radius);
 #endif
 extern void _ui_reset_menu_anouncement_tracking();
 /* UI messages functions, their implementation is in "ui_messages.c" */
@@ -1103,6 +1104,98 @@ static freq_t _ui_spectrumMarker()
     return ui_state.spec_start + ui_state.spec_step * ui_state.spec_marker;
 }
 
+/* Span listened to with 2: 100 kHz, 1.25 kHz steps */
+#define SPECTRUM_LISTEN_SPAN 0
+/* Listening: level change redrawn, and the shortest time between redraws */
+#define SPECTRUM_LISTEN_RSSI_DB 3
+#define SPECTRUM_LISTEN_DRAW_MS 1000
+
+/**
+ * Listen to the marker (2): first a 100 kHz sweep around it, then, once it
+ * is complete, see _ui_spectrumListenOpen().
+ */
+static void _ui_spectrumListenStart()
+{
+    freq_t span = spectrum_spans[ui_state.spec_span];
+
+    ui_state.spec_prev_span   = ui_state.spec_span;
+    ui_state.spec_prev_centre = ui_state.spec_start + span / 2;
+    ui_state.spec_span        = SPECTRUM_LISTEN_SPAN;
+    ui_state.spec_listen      = true;
+    ui_state.spec_listen_wait = true;
+    _ui_spectrumSweep(_ui_spectrumMarker());
+}
+
+/**
+ * The 100 kHz sweep is complete: the marker goes to the carrier, the
+ * strongest point within half a step of the span it came from, and the
+ * radio leaves the sweep to receive it in NFM with the squelch open. The
+ * spectrum stays as swept, there is one receiver.
+ */
+static void _ui_spectrumListenOpen(bool *sync_rtx)
+{
+    freq_t prevStep = spectrum_spans[ui_state.spec_prev_span]
+                    / SPECTRUM_POINTS;
+    freq_t radius   = prevStep / 2 / ui_state.spec_step;
+    if(radius > SPECTRUM_POINTS / 2)
+        radius = SPECTRUM_POINTS / 2;
+    ui_state.spec_marker = _ui_spectrumPeakNear(&ui_state, radius);
+
+    rtx_spectrumStop();
+    ui_state.spec_prev_rx   = state.channel.rx_frequency;
+    ui_state.spec_prev_mode = state.channel.mode;
+    ui_state.spec_prev_bw   = state.channel.bandwidth;
+    ui_state.spec_prev_tone = state.channel.fm.rxToneEn;
+    ui_state.spec_prev_sql  = state.settings.sqlLevel;
+
+    state.channel.rx_frequency = _ui_spectrumMarker();
+    state.channel.mode         = OPMODE_FM;
+    state.channel.bandwidth    = BW_12_5;
+    state.channel.fm.rxToneEn  = 0;
+    state.settings.sqlLevel    = 0;
+
+    ui_state.spec_listen_wait = false;
+    ui_state.spec_listen_rssi = rtx_getRssi();
+    *sync_rtx = true;
+}
+
+/**
+ * Stop listening, putting the VFO settings back. The sweep is not resumed.
+ */
+static void _ui_spectrumListenStop(bool *sync_rtx)
+{
+    if(ui_state.spec_listen && !ui_state.spec_listen_wait)
+    {
+        state.channel.rx_frequency = ui_state.spec_prev_rx;
+        state.channel.mode         = ui_state.spec_prev_mode;
+        state.channel.bandwidth    = ui_state.spec_prev_bw;
+        state.channel.fm.rxToneEn  = ui_state.spec_prev_tone;
+        state.settings.sqlLevel    = ui_state.spec_prev_sql;
+        *sync_rtx = true;
+    }
+
+    ui_state.spec_listen      = false;
+    ui_state.spec_listen_wait = false;
+}
+
+/**
+ * Back from listening (2 again): the span and range from before, with the
+ * marker on the frequency listened to.
+ */
+static void _ui_spectrumListenBack(bool *sync_rtx)
+{
+    freq_t marker = _ui_spectrumMarker();
+
+    _ui_spectrumListenStop(sync_rtx);
+    ui_state.spec_span = ui_state.spec_prev_span;
+    _ui_spectrumSweep(ui_state.spec_prev_centre);
+
+    freq_t point = (marker - ui_state.spec_start + ui_state.spec_step / 2)
+                 / ui_state.spec_step;
+    if((marker >= ui_state.spec_start) && (point < SPECTRUM_POINTS))
+        ui_state.spec_marker = point;
+}
+
 /**
  * Open the spectrum screen around the VFO frequency. TX is disabled, so
  * that the PTT selecting the marker does not transmit when the radio resumes.
@@ -1124,6 +1217,7 @@ static void _ui_spectrumEnter(bool *sync_rtx)
  */
 static void _ui_spectrumExit(bool tune, bool *sync_rtx)
 {
+    _ui_spectrumListenStop(sync_rtx);
     rtx_spectrumStop();
     if(tune)
     {
@@ -1174,11 +1268,66 @@ static void _ui_fsm_spectrumInput(kbd_msg_t msg)
     }
 }
 
+/**
+ * Listening to the marker: the marker keys retune, 2 goes back to the sweep.
+ */
+static void _ui_fsm_spectrumListen(kbd_msg_t msg, bool *sync_rtx)
+{
+    uint8_t marker = ui_state.spec_marker;
+
+    if(msg.keys & KEY_ESC)
+    {
+        _ui_spectrumExit(false, sync_rtx);
+        return;
+    }
+
+    if(msg.keys & KEY_2)
+    {
+        _ui_spectrumListenBack(sync_rtx);
+        return;
+    }
+
+    if(msg.keys & (KEY_UP | KNOB_RIGHT))
+    {
+        if(marker < SPECTRUM_POINTS - 1)
+            marker++;
+    }
+    else if(msg.keys & (KEY_DOWN | KNOB_LEFT))
+    {
+        if(marker > 0)
+            marker--;
+    }
+    else if(msg.keys & KEY_0)
+    {
+        marker = _ui_spectrumPeak(&ui_state);
+    }
+    else if(msg.keys & (KEY_1 | KEY_3))
+    {
+        marker = _ui_spectrumNextPeak(&ui_state, (msg.keys & KEY_3) ? 1 : -1);
+    }
+
+    if(marker == ui_state.spec_marker)
+        return;
+
+    ui_state.spec_marker = marker;
+    if(!ui_state.spec_listen_wait)
+    {
+        state.channel.rx_frequency = _ui_spectrumMarker();
+        *sync_rtx = true;
+    }
+}
+
 static void _ui_fsm_spectrum(kbd_msg_t msg, bool *sync_rtx)
 {
     if(ui_state.spec_input)
     {
         _ui_fsm_spectrumInput(msg);
+        return;
+    }
+
+    if(ui_state.spec_listen)
+    {
+        _ui_fsm_spectrumListen(msg, sync_rtx);
         return;
     }
 
@@ -1238,6 +1387,11 @@ static void _ui_fsm_spectrum(kbd_msg_t msg, bool *sync_rtx)
         else if(center > span)
             center -= span;
         _ui_spectrumSweep(center);
+    }
+    else if(msg.keys & KEY_2)
+    {
+        // Zoom to 100 kHz around the marker and listen to it
+        _ui_spectrumListenStart();
     }
     else if(msg.keys & KEY_5)
     {
@@ -2971,6 +3125,14 @@ void ui_updateFSM(bool *sync_rtx)
         _ui_spectrumExit(true, sync_rtx);
         redraw_needed = true;
         return;
+    }
+
+    // The 100 kHz sweep asked by 2 is complete: listen to the marker
+    if((state.ui_screen == SPECTRUM) && ui_state.spec_listen_wait
+       && (ui_state.spec_sweeps > 0))
+    {
+        _ui_spectrumListenOpen(sync_rtx);
+        redraw_needed = true;
     }
 #endif
 
@@ -4757,6 +4919,25 @@ bool ui_updateGUI()
     if((last_state.ui_screen == SPECTRUM) && (standby == false)
        && _ui_spectrumUpdate(&ui_state))
         redraw_needed = true;
+
+    // Listening: the level at the marker, redrawn at most once a second
+    // and when it moved enough, the display bus is heard in the audio
+    if((last_state.ui_screen == SPECTRUM) && (standby == false)
+       && ui_state.spec_listen && !ui_state.spec_listen_wait)
+    {
+        static long long rssiDrawn;
+        long long now = getTick();
+        rssi_t rssi   = rtx_getRssi();
+        rssi_t diff   = rssi - ui_state.spec_listen_rssi;
+        if(((diff >= SPECTRUM_LISTEN_RSSI_DB)
+            || (diff <= -SPECTRUM_LISTEN_RSSI_DB))
+           && ((now - rssiDrawn) >= SPECTRUM_LISTEN_DRAW_MS))
+        {
+            ui_state.spec_listen_rssi = rssi;
+            rssiDrawn     = now;
+            redraw_needed = true;
+        }
+    }
 #endif
 
 #ifdef CONFIG_FM_BROADCAST
@@ -4979,4 +5160,9 @@ bool ui_pushEvent(const uint8_t type, const uint32_t data)
 
 void ui_terminate()
 {
+#ifdef CONFIG_SPECTRUM
+    // Not to save the VFO settings replaced while listening on the spectrum
+    bool sync_rtx;
+    _ui_spectrumListenStop(&sync_rtx);
+#endif
 }

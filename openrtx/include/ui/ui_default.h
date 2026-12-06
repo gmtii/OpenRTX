@@ -398,6 +398,18 @@ typedef struct ui_state_t
     bool spec_input;
     uint8_t spec_digits;
     char spec_input_buf[8];
+    // Listening to the marker (2): sweep paused, NFM with the squelch open.
+    // The range and the VFO settings it replaces, put back by 2 again
+    freq_t spec_prev_centre;
+    freq_t spec_prev_rx;
+    uint8_t spec_prev_span;
+    uint8_t spec_prev_mode;
+    uint8_t spec_prev_bw;
+    uint8_t spec_prev_sql;
+    bool spec_prev_tone;
+    bool spec_listen;
+    bool spec_listen_wait; // Zoomed sweep not complete yet
+    rssi_t spec_listen_rssi; // Level last drawn
 #endif
 #ifdef CONFIG_FM_BROADCAST
     // Broadcast FM screen (MONI + #): station, volume 0-15, frequency
