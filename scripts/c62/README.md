@@ -534,8 +534,9 @@ some radios put in the voice. Each radio's latest LRRP fix is kept, up to
 - On the main screen the latest fix shows when no call is (`GPS 2145678
   IL18qd 3m`, the alias in place of the ID when one was heard), and a
   talker's locator after the slot during a call (`TS1 IL18qd`).
-- **\*** steps through two pages and back to the main screen; on a memory
-  **1** and **2** go straight to them, **3** to the radar, **0** back.
+- **\*** steps through three pages and back to the main screen; on a
+  memory **1**, **2** and **3** go straight to them, **4** to the radar,
+  **0** back.
 - Page 1, reception: the stream (`Repeater, Tier II`, or the trunked network
   its CSBKs tell: `Tier III`, `Capacity Plus`, `Connect Plus`, `Hytera`;
   `Direct mode TDMA`; `Simplex (MS)`) and the colour code; for each
@@ -546,7 +547,16 @@ some radios put in the voice. Each radio's latest LRRP fix is kept, up to
   all and embedded LCs good of all; the CSBKs heard with the last one's
   opcode and feature set, and the LRRP reports of the data packets.
   **ESC** goes back.
-- Page 2, stations: alias and ID, Maidenhead locator, latitude and
+- Page 2, site: what the control CSBKs of a trunked network tell, field
+  layouts after sdrtrunk. Capacity Plus: the site, the rest channel (`Rest
+  LSN`), the logical channels busy and their talkgroups (`Busy 2:TG11`,
+  the low 8 bits as sent, `?` when in a later segment) and the neighbour
+  sites with their rest channels. Tier III: the network and site of the
+  system identity code and its model, and the adjacent sites with their
+  control channel numbers. The age of the last one shows on the right;
+  `No trunking control heard` on a conventional repeater. **ESC** goes
+  back.
+- Page 3, stations: alias and ID, Maidenhead locator, latitude and
   longitude, distance and bearing from the own QTH, speed and heading when
   sent, number of reports and age. **UP**/**DOWN** go through the radios,
   latest fix first; **ENTER** shows them on the radar (below); **ESC**

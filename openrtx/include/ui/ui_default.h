@@ -76,6 +76,7 @@ enum dmrPage
 {
     DMR_PAGE_MAIN = 0,
     DMR_PAGE_INFO,     // Reception: network, slots, demodulator, decoding
+    DMR_PAGE_SITE,     // Trunked site: rest channel, busy ones, neighbours
     DMR_PAGE_STATIONS, // Stations heard with an LRRP position, radar
     DMR_PAGE_NUM
 };

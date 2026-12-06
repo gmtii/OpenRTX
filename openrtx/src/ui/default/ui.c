@@ -1701,7 +1701,7 @@ static bool _ui_fsm_aisPage(kbd_msg_t msg)
 #ifdef CONFIG_DMR_RX
 /**
  * DMR pages of the VFO and memory screens: * goes to the next one (main,
- * reception, stations); on the stations page UP/DOWN go through the
+ * reception, site, stations); on the stations page UP/DOWN go through the
  * stations heard with a position and ENTER shows them on a radar; ESC
  * leaves them.
  *
@@ -1712,8 +1712,8 @@ static bool _ui_fsm_dmrPage(kbd_msg_t msg)
     if(state.channel.mode != OPMODE_DMR)
         return false;
 
-    // On a memory, 1 opens the reception page, 2 the stations, 3 their
-    // radar, 0 leaves them
+    // On a memory, 1 opens the reception page, 2 the site, 3 the
+    // stations, 4 their radar, 0 leaves them
     if((state.ui_screen == MAIN_MEM) && input_isNumberPressed(msg))
     {
         const uint8_t key = input_getPressedNumber(msg);
@@ -1746,7 +1746,8 @@ static bool _ui_fsm_dmrPage(kbd_msg_t msg)
     if(ui_state.dmr_page == DMR_PAGE_MAIN)
         return false;
 
-    if(ui_state.dmr_page == DMR_PAGE_INFO)
+    if((ui_state.dmr_page == DMR_PAGE_INFO)
+       || (ui_state.dmr_page == DMR_PAGE_SITE))
     {
         if(msg.keys & KEY_ESC)
         {

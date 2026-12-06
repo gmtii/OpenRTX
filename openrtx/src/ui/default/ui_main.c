@@ -1506,6 +1506,175 @@ static void _ui_drawDmrRxPage(void)
 }
 
 /**
+ * Words on lines of the DMR site page, as many as fit the screen's width.
+ */
+struct dmrSiteLines {
+    point_t pos;
+    int16_t step;
+    uint8_t left;   // Lines left to the page
+    uint8_t len;
+    char line[40];
+};
+
+static void _ui_dmrSiteFlush(struct dmrSiteLines *l)
+{
+    if((l->len == 0) || (l->left == 0))
+        return;
+    gfx_print(l->pos, FONT_SIZE_6PT, TEXT_ALIGN_LEFT, color_white, "%s",
+              l->line);
+    l->pos.y += l->step;
+    l->left--;
+    l->len = 0;
+    l->line[0] = '\0';
+}
+
+static void _ui_dmrSiteWord(struct dmrSiteLines *l, const char *word)
+{
+    const int16_t room = CONFIG_SCREEN_WIDTH - 2 * layout.horizontal_pad;
+    char next[sizeof(l->line)];
+    sniprintf(next, sizeof(next), "%s%s%s", l->line, (l->len > 0) ? " " : "",
+              word);
+    if((l->len > 0) && (gfx_getTextWidth(FONT_SIZE_6PT, next) > room))
+    {
+        _ui_dmrSiteFlush(l);
+        sniprintf(next, sizeof(next), "%s", word);
+    }
+    l->len = (uint8_t)sniprintf(l->line, sizeof(l->line), "%s", next);
+}
+
+/**
+ * DMR site page: what the control CSBKs of a trunked network tell, the
+ * most recent of Capacity Plus and Tier III: the site, its rest or
+ * control channel, the logical channels busy with their talkgroups and the
+ * neighbour sites.
+ */
+static void _ui_drawDmrSitePage(void)
+{
+    static const char *const models[] = { "tiny", "small", "large", "huge" };
+    dmr_site_t s;
+    dmr_demod_status_t ds;
+    dmr_proto_get_site(&s);
+    dmr_demod_get_status(&ds);
+
+    const fontSize_t font = FONT_SIZE_6PT;
+    const int16_t step = gfx_getFontHeight(font) + 2;
+    struct dmrSiteLines l = {
+        .pos = { layout.horizontal_pad, layout.top_h + step },
+        .step = step,
+        .left = 8,
+    };
+    char word[24];
+
+    if((s.cp_ms == 0) && (s.t3_ms == 0))
+    {
+        gfx_print(l.pos, font, TEXT_ALIGN_LEFT, yellow_fab413, "Site");
+        l.pos.y += 2 * step;
+        gfx_print(l.pos, font, TEXT_ALIGN_LEFT, info_grey,
+                  "No trunking control heard");
+        l.pos.y += step;
+        gfx_print(l.pos, font, TEXT_ALIGN_LEFT, info_grey,
+                  "(Capacity Plus, Tier III)");
+        return;
+    }
+
+    const bool capPlus = (s.cp_ms >= s.t3_ms);
+    const uint32_t heard = capPlus ? s.cp_ms : s.t3_ms;
+    const uint32_t age = (ds.now_ms > heard) ? (ds.now_ms - heard) / 1000 : 0;
+
+    if(capPlus)
+    {
+        if(s.cp_site >= 0)
+            gfx_print(l.pos, font, TEXT_ALIGN_LEFT, yellow_fab413,
+                      "Capacity Plus  site %d", s.cp_site);
+        else
+            gfx_print(l.pos, font, TEXT_ALIGN_LEFT, yellow_fab413,
+                      "Capacity Plus");
+    }
+    else
+    {
+        if(s.t3_model >= 0)
+            gfx_print(l.pos, font, TEXT_ALIGN_LEFT, yellow_fab413,
+                      "Tier III  %u/%u %s", s.t3_net, s.t3_site,
+                      models[s.t3_model & 3]);
+        else
+            gfx_print(l.pos, font, TEXT_ALIGN_LEFT, yellow_fab413,
+                      "Tier III");
+    }
+    // Heard how long ago: seconds, then minutes, short beside the title
+    if(age < 100)
+        sniprintf(word, sizeof(word), "%lus", (unsigned long)age);
+    else if(age < 6000)
+        sniprintf(word, sizeof(word), "%lum", (unsigned long)(age / 60));
+    else
+        sniprintf(word, sizeof(word), "old");
+    gfx_print(l.pos, font, TEXT_ALIGN_RIGHT, info_grey, "%s", word);
+    l.pos.y += step;
+    l.left--;
+
+    if(capPlus)
+    {
+        // Rest channel, then the busy ones and their talkgroups
+        if(s.cp_rest >= 0)
+        {
+            sniprintf(word, sizeof(word), "Rest LSN %d", s.cp_rest);
+            _ui_dmrSiteWord(&l, word);
+            _ui_dmrSiteFlush(&l);
+        }
+        if(s.cp_busy == 0)
+        {
+            _ui_dmrSiteWord(&l, "No channel busy");
+        }
+        else
+        {
+            _ui_dmrSiteWord(&l, "Busy");
+            for(int i = 0; i < DMR_SITE_LSNS; i++)
+            {
+                if((s.cp_busy & (1u << i)) == 0)
+                    continue;
+                if(s.cp_tg[i] >= 0)
+                    sniprintf(word, sizeof(word), "%d:TG%d", i + 1,
+                              s.cp_tg[i]);
+                else
+                    sniprintf(word, sizeof(word), "%d:?", i + 1);
+                _ui_dmrSiteWord(&l, word);
+            }
+        }
+        _ui_dmrSiteFlush(&l);
+
+        // Neighbour sites, with their rest channels
+        if(s.cp_nb_count > 0)
+        {
+            _ui_dmrSiteWord(&l, "Neighbours");
+            for(int i = 0; i < s.cp_nb_count; i++)
+            {
+                sniprintf(word, sizeof(word), "%u(rest %u)", s.cp_nb_site[i],
+                          s.cp_nb_rest[i]);
+                _ui_dmrSiteWord(&l, word);
+            }
+            _ui_dmrSiteFlush(&l);
+        }
+        return;
+    }
+
+    // Tier III: adjacent sites and their control channels
+    if(s.t3_adj_count == 0)
+    {
+        _ui_dmrSiteWord(&l, "No adjacent site yet");
+        _ui_dmrSiteFlush(&l);
+        return;
+    }
+    _ui_dmrSiteWord(&l, "Adjacent");
+    _ui_dmrSiteFlush(&l);
+    for(int i = 0; i < s.t3_adj_count; i++)
+    {
+        sniprintf(word, sizeof(word), "%u/%u ch%u", s.t3_adj_net[i],
+                  s.t3_adj_site[i], s.t3_adj_chan[i]);
+        _ui_dmrSiteWord(&l, word);
+    }
+    _ui_dmrSiteFlush(&l);
+}
+
+/**
  * DMR pages, in place of the VFO or memory screen. Reception: see
  * _ui_drawDmrRxPage(). Stations: one station heard with an LRRP position,
  * whole, UP and DOWN to go through them, the latest fix first.
@@ -1525,6 +1694,11 @@ static bool _ui_drawDmrPage(ui_state_t *ui_state)
     if(ui_state->dmr_page == DMR_PAGE_INFO)
     {
         _ui_drawDmrRxPage();
+        return true;
+    }
+    if(ui_state->dmr_page == DMR_PAGE_SITE)
+    {
+        _ui_drawDmrSitePage();
         return true;
     }
 
