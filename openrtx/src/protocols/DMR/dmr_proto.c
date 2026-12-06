@@ -64,6 +64,8 @@ static bool s_last_bs; /* the last burst came from a repeater (with CACH) */
 static bool s_direct_family; /* last sync was a TDMA direct mode one */
 /* Kinds of network told by the CSBKs heard, bit (1 << dmr_net_t) */
 static uint8_t s_net_seen;
+/* The site told by the control CSBKs of a trunked network */
+static dmr_site_t s_site;
 static bool
     s_ms_mode; /* MS sourced stream (simplex / hotspot uplink): no timeslots */
 /* No voice reaches the vocoder until a burst has passed a polarity-sensitive
@@ -91,6 +93,7 @@ static dmr_slot_info_t s_pub_slot[2];
 static EXT_RAM_BSS_ATTR dmr_log_entry_t s_pub_log[DMR_LOG_LEN];
 static int s_pub_log_count;
 static dmr_proto_stats_t s_pub_stats;
+static dmr_site_t s_pub_site;
 
 static void printf_line(const char *fmt, ...)
     __attribute__((format(printf, 1, 2)));
@@ -129,6 +132,7 @@ void dmr_proto_reset(void)
     s_last_bs = false;
     s_direct_family = false;
     s_net_seen = 0;
+    dmr_site_clear(&s_site);
     s_ms_mode = false;
     s_proven = false;
     s_tact_disagree = 0;
@@ -145,6 +149,7 @@ void dmr_proto_reset(void)
     s_pub_slot[1] = s_slot[1].info;
     s_pub_log_count = 0;
     s_pub_stats = s_stats;
+    s_pub_site = s_site;
     DMR_UNLOCK(s_lock);
 }
 
@@ -415,8 +420,10 @@ static void ta_render(slot_state_t *st, int slot_idx)
  * repeaters send preambles (0x3D), unit to unit requests and answers and
  * BS activations, which tell nothing.
  */
-static void csbk_seen(slot_state_t *st, const uint8_t *data)
+static void csbk_seen(slot_state_t *st, const uint8_t *data, uint32_t t_ms)
 {
+    (void)dmr_site_update(&s_site, data, t_ms);
+
     const unsigned op = dmr_bits_to_u32(&data[2], 6);
     const unsigned fid = dmr_bits_to_u32(&data[8], 8);
     st->info.csbk_op = (int16_t)op;
@@ -763,7 +770,7 @@ static int handle_data_burst(int slot_idx, const uint8_t bits[264],
                 uint16_t crc = (uint16_t)dmr_bits_to_u32(&data[80], 16);
                 if ((dmr_crc_ccitt(data, 80) ^ DMR_CRC_MASK_CSBK) == crc) {
                     s_stats.csbk++;
-                    csbk_seen(st, data);
+                    csbk_seen(st, data, t_ms);
                 }
             }
             st->info.activity = DMR_ACT_CSBK;
@@ -991,9 +998,17 @@ int dmr_proto_frame(const dmr_frame_t *f)
     memcpy(s_pub_log, s_log, sizeof(s_log));
     s_pub_log_count = s_log_count;
     s_pub_stats = s_stats;
+    s_pub_site = s_site;
     DMR_UNLOCK(s_lock);
 
     return grade;
+}
+
+void dmr_proto_get_site(dmr_site_t *out)
+{
+    DMR_LOCK(s_lock);
+    *out = s_pub_site;
+    DMR_UNLOCK(s_lock);
 }
 
 void dmr_proto_get_slot(int slot_idx, dmr_slot_info_t *out)

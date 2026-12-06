@@ -1288,6 +1288,15 @@ dmr_tx_check_test = executable('dmr_tx_check_test',
 # DMR TX (protocols/DMR): the bursts and the modulator checked against the
 # receiver; the vocoder is a stub in the test
 dmr_src_dir = 'openrtx/src/protocols/DMR/'
+
+# DMR site (protocols/DMR): the control CSBKs of trunked networks
+dmr_site_test = executable('dmr_site_test',
+                           sources : [dmr_src_dir + 'dmr_site.c',
+                                      dmr_src_dir + 'dmr_fec.c',
+                                      'tests/unit/dmr_site.cpp'],
+                           kwargs  : unit_test_opts +
+                                     {'include_directories' : linux_inc +
+                                                ['openrtx/include/protocols/DMR']})
 dmr_tx_test = executable('dmr_tx_test',
                          sources : [dmr_src_dir + 'dmr_tx.c',
                                     dmr_src_dir + 'dmr_demod.c',
@@ -1297,6 +1306,7 @@ dmr_tx_test = executable('dmr_tx_test',
                                     dmr_src_dir + 'dmr_trellis.c',
                                     dmr_src_dir + 'dmr_lrrp.c',
                                     dmr_src_dir + 'dmr_track.c',
+                                    dmr_src_dir + 'dmr_site.c',
                                     'tests/unit/dmr_tx.cpp'],
                          kwargs  : unit_test_opts +
                                    {'c_args' : linux_c_args +
@@ -1411,6 +1421,7 @@ test('DSP DC Block Test',    dsp_dcblock_test)
 test('GFX Text Test',        gfx_text_test)
 test('DMR TX Check Test',    dmr_tx_check_test)
 test('DMR TX Test',          dmr_tx_test)
+test('DMR Site Test',        dmr_site_test)
 test('S-Level Test', slevel_test)
 test('Audio Codec Test',     audio_codec_test)
 test('M17 Baseband Replay Test', m17_replay_test, timeout : 120) # ~40 s in CI with coverage

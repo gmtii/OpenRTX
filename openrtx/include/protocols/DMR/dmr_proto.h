@@ -112,6 +112,63 @@ typedef enum {
 
 dmr_net_t dmr_proto_network(void);
 
+/*
+ * The site of a trunked network, from its control CSBKs. Field layouts
+ * from sdrtrunk (DSheirer, GPL-3.0-or-later): CapacityPlusSiteStatus,
+ * CapacityPlusNeighbors, Aloha, AdjacentSiteInformation and
+ * SystemIdentityCode. Values are shown as sent.
+ */
+#define DMR_SITE_NEIGHBOURS 6
+#define DMR_SITE_LSNS 16
+typedef struct {
+    uint32_t cp_ms;  /* stream time of the last Capacity Plus CSBK, 0 none */
+    uint32_t t3_ms;  /* stream time of the last Tier III one, 0 none */
+    /* Capacity Plus: site (-1 unknown), rest channel (logical slot number
+     * 1..16, -1 unknown), the logical slots busy (bit 0 LSN 1) and the
+     * talkgroup on each, its low 8 bits as sent (-1 not sent) */
+    int8_t cp_site;
+    int8_t cp_rest;
+    uint16_t cp_busy;
+    int16_t cp_tg[DMR_SITE_LSNS];
+    /* Capacity Plus neighbour sites and their rest channels */
+    uint8_t cp_nb_count;
+    uint8_t cp_nb_site[DMR_SITE_NEIGHBOURS];
+    uint8_t cp_nb_rest[DMR_SITE_NEIGHBOURS];
+    /* Tier III system identity code: model (0 tiny, 1 small, 2 large,
+     * 3 huge, -1 unknown), network and site */
+    int8_t t3_model;
+    uint16_t t3_net, t3_site;
+    /* Tier III adjacent sites: network, site and control channel */
+    uint8_t t3_adj_count;
+    uint16_t t3_adj_net[DMR_SITE_NEIGHBOURS];
+    uint16_t t3_adj_site[DMR_SITE_NEIGHBOURS];
+    uint16_t t3_adj_chan[DMR_SITE_NEIGHBOURS];
+} dmr_site_t;
+
+/**
+ * Clear a site record: nothing known.
+ *
+ * @param site: the record.
+ */
+void dmr_site_clear(dmr_site_t *site);
+
+/**
+ * Update a site record with a CSBK that passed its CRC.
+ *
+ * @param site: the record.
+ * @param bits: the CSBK, 80 bits one per byte, LB/PF/opcode first.
+ * @param t_ms: stream time.
+ * @return true if the CSBK told something of the site.
+ */
+bool dmr_site_update(dmr_site_t *site, const uint8_t bits[80], uint32_t t_ms);
+
+/**
+ * The site heard since the last reset. Thread-safe.
+ *
+ * @param out: the record.
+ */
+void dmr_proto_get_site(dmr_site_t *out);
+
 /* Call log: one entry per (slot, src, dst) call, newest last. */
 #define DMR_LOG_LEN 12
 typedef struct {
